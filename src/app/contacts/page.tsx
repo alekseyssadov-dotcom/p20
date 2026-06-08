@@ -1,0 +1,172 @@
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+
+interface Contact {
+  id: string; firstName: string; lastName: string; email: string | null;
+  phone: string | null; position: string | null;
+  account: { id: string; name: string };
+}
+
+interface Account { id: string; name: string; }
+
+export default function ContactsPage() {
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [search, setSearch] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [editingContact, setEditingContact] = useState<Contact | null>(null);
+  const [showDetail, setShowDetail] = useState<Contact | null>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [form, setForm] = useState({ firstName: "", lastName: "", email: "", phone: "", position: "", accountId: "" });
+  const [activities, setActivities] = useState<Activity[]>([]);
+  const [newNote, setNewNote] = useState("");
+  const [newTask, setNewTask] = useState({ content: "", dueDate: "" });
+
+  const fetchContacts = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (search) params.set("search", search);
+    const res = await fetch(`/api/contacts?${params}`);
+    setContacts(await res.json());
+  }, [search]);
+
+  const fetchAccounts = async () => {
+    const res = await fetch("/api/accounts");
+    setAccounts(await res.json());
+  };
+
+  useEffect(() => { fetchContacts(); }, [fetchContacts]);
+
+  const fetchActivities = async (entityType: string, entityId: string) => {
+    const res = await fetch(`/api/activities?entityType=${entityType}&entityId=${entityId}`);
+    setActivities(await res.json());
+  };
+
+  const openDetail = (c: Contact) => {
+    setShowDetail(c);
+    fetchActivities("contact", c.id);
+  };
+
+  const openCreate = () => { setShowForm(true); fetchAccounts(); };
+  const openEdit = (c: Contact) => {
+    setEditingContact(c);
+    setForm({ firstName: c.firstName, lastName: c.lastName, email: c.email || "", phone: c.phone || "", position: c.position || "", accountId: c.account.id });
+    fetchAccounts();
+  };
+
+  const handleCreate = async () => {
+    await fetch("/api/contacts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+    setShowForm(false); setForm({ firstName: "", lastName: "", email: "", phone: "", position: "", accountId: "" }); fetchContacts();
+  };
+
+  const handleUpdate = async () => {
+    if (!editingContact) return;
+    await fetch(`/api/contacts/${editingContact.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+    setEditingContact(null); fetchContacts();
+  };
+
+  const handleDelete = async (id: string) => {
+    await fetch(`/api/contacts/${id}`, { method: "DELETE" }); fetchContacts();
+  };
+
+  const addNote = async () => {
+    if (!showDetail || !newNote) return;
+    await fetch("/api/activities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "note", content: newNote, entityType: "contact", entityId: showDetail.id }) });
+    setNewNote(""); fetchActivities("contact", showDetail.id);
+  };
+
+  const addTask = async () => {
+    if (!showDetail || !newTask.content) return;
+    await fetch("/api/activities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "task", content: newTask.content, dueDate: newTask.dueDate ? new Date(newTask.dueDate).toISOString() : null, entityType: "contact", entityId: showDetail.id }) });
+    setNewTask({ content: "", dueDate: "" }); fetchActivities("contact", showDetail.id);
+  };
+
+  return (
+    <div className="container">
+      <div className="page-header">
+        <h1>Контакты</h1>
+        <button className="btn btn-primary" onClick={openCreate}>+ Новый контакт</button>
+      </div>
+
+      <div className="search-bar">
+        <input placeholder="Поиск по имени, email..." value={search} onChange={(e) => setSearch(e.target.value)} />
+      </div>
+
+      <table>
+        <thead>
+          <tr><th>Имя</th><th>Компания</th><th>Должность</th><th>Email</th><th>Телефон</th><th></th></tr>
+        </thead>
+        <tbody>
+          {contacts.map((c) => (
+            <tr key={c.id}>
+              <td><span className="link" onClick={() => openDetail(c)}>{c.firstName} {c.lastName}</span></td>
+              <td><span className="link">{c.account.name}</span></td>
+              <td>{c.position || "—"}</td>
+              <td>{c.email || "—"}</td>
+              <td>{c.phone || "—"}</td>
+              <td><button className="btn btn-secondary btn-sm" onClick={() => openEdit(c)}>✎</button> <button className="btn btn-danger btn-sm" onClick={() => handleDelete(c.id)}>✕</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {(showForm || editingContact) && (
+        <div className="modal-overlay" onClick={() => { setShowForm(false); setEditingContact(null); }}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>{editingContact ? "Редактировать контакт" : "Новый контакт"}</h2>
+            <div className="form-row">
+              <div className="form-group"><label>Имя *</label><input value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} /></div>
+              <div className="form-group"><label>Фамилия *</label><input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} /></div>
+            </div>
+            <div className="form-row">
+              <div className="form-group"><label>Email</label><input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+              <div className="form-group"><label>Телефон</label><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
+            </div>
+            <div className="form-row">
+              <div className="form-group"><label>Должность</label><input value={form.position} onChange={(e) => setForm({ ...form, position: e.target.value })} /></div>
+              <div className="form-group">
+                <label>Компания *</label>
+                <select value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })}>
+                  <option value="">Выберите...</option>
+                  {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+              </div>
+            </div>
+            <div className="form-actions">
+              <button className="btn btn-primary" onClick={editingContact ? handleUpdate : handleCreate}>{editingContact ? "Сохранить" : "Создать"}</button>
+              <button className="btn btn-secondary" onClick={() => { setShowForm(false); setEditingContact(null); }}>Отмена</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDetail && (
+        <div className="modal-overlay" onClick={() => setShowDetail(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 600 }}>
+            <h2>{showDetail.firstName} {showDetail.lastName}</h2>
+            <div className="detail-grid">
+              <div className="detail-item"><label>Компания</label><span>{showDetail.account.name}</span></div>
+              <div className="detail-item"><label>Должность</label><span>{showDetail.position || "—"}</span></div>
+              <div className="detail-item"><label>Email</label><span>{showDetail.email || "—"}</span></div>
+              <div className="detail-item"><label>Телефон</label><span>{showDetail.phone || "—"}</span></div>
+            </div>
+
+            <h3 style={{ marginTop: 24, marginBottom: 12 }}>Активности</h3>
+            <div style={{ marginBottom: 12 }}>
+              <div className="form-group"><label>Добавить заметку</label><div style={{ display: "flex", gap: 8 }}><input value={newNote} onChange={(e) => setNewNote(e.target.value)} placeholder="Текст..." /><button className="btn btn-primary btn-sm" onClick={addNote}>+</button></div></div>
+              <div className="form-group"><label>Добавить задачу</label><div style={{ display: "flex", gap: 8 }}><input value={newTask.content} onChange={(e) => setNewTask({ ...newTask, content: e.target.value })} placeholder="Описание..." /><input type="date" value={newTask.dueDate} onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })} /><button className="btn btn-primary btn-sm" onClick={addTask}>+</button></div></div>
+            </div>
+            {activities.map((a: Activity) => (
+              <div key={a.id} className={`activity-item ${a.type === "task" && !a.done && a.dueDate && new Date(a.dueDate) < new Date() ? "task-overdue" : ""}`}>
+                <div className="activity-type">{a.type === "note" ? "Заметка" : "Задача"}</div>
+                <div className="activity-content">{a.content}</div>
+                <div className="activity-meta">{a.dueDate && `Срок: ${new Date(a.dueDate).toLocaleDateString("ru-RU")} | `}{a.type === "task" && (a.done ? "✓ Выполнено" : "○ В работе")}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface Activity { id: string; type: string; content: string; dueDate: string | null; done: boolean; }

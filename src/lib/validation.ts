@@ -1,0 +1,59 @@
+import { z } from "zod";
+
+export const leadSchema = z.object({
+  name: z.string().min(1, "Name is required"),
+  email: z.string().email().optional().nullable(),
+  phone: z.string().optional().nullable(),
+  companyName: z.string().optional().nullable(),
+  source: z.enum(["site", "email", "phone", "referral", "manual"]),
+  status: z.enum(["new", "contacted", "qualified", "disqualified", "converted"]).optional(),
+  notes: z.string().optional().nullable(),
+  budget: z.number().positive().optional().nullable(),
+});
+
+export const accountSchema = z.object({
+  name: z.string().min(1, "Name is required"),
+  industry: z.string().optional().nullable(),
+  website: z.string().url().optional().nullable().or(z.literal("")),
+  phone: z.string().optional().nullable(),
+  address: z.string().optional().nullable(),
+});
+
+export const contactSchema = z.object({
+  firstName: z.string().min(1, "First name is required"),
+  lastName: z.string().min(1, "Last name is required"),
+  email: z.string().email().optional().nullable(),
+  phone: z.string().optional().nullable(),
+  position: z.string().optional().nullable(),
+  accountId: z.string().min(1, "Account is required"),
+});
+
+export const opportunitySchema = z.object({
+  name: z.string().min(1, "Name is required"),
+  amount: z.number().positive().optional().nullable(),
+  closeDate: z.string().datetime().optional().nullable(),
+  accountId: z.string().min(1, "Account is required"),
+  stageId: z.string().min(1, "Stage is required"),
+});
+
+export const activitySchema = z.object({
+  type: z.enum(["note", "task"]),
+  content: z.string().min(1, "Content is required"),
+  dueDate: z.string().datetime().optional().nullable(),
+  done: z.boolean().optional(),
+  entityType: z.string().min(1),
+  entityId: z.string().min(1),
+});
+
+export const convertLeadSchema = z.object({
+  createOpportunity: z.boolean().optional(),
+  opportunityName: z.string().optional(),
+  opportunityAmount: z.number().positive().optional().nullable(),
+});
+
+export type LeadInput = z.infer<typeof leadSchema>;
+export type AccountInput = z.infer<typeof accountSchema>;
+export type ContactInput = z.infer<typeof contactSchema>;
+export type OpportunityInput = z.infer<typeof opportunitySchema>;
+export type ActivityInput = z.infer<typeof activitySchema>;
+export type ConvertLeadInput = z.infer<typeof convertLeadSchema>;
