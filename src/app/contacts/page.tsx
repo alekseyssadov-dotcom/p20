@@ -9,6 +9,7 @@ interface Contact {
 }
 
 interface Account { id: string; name: string; }
+interface Activity { id: string; type: string; content: string; dueDate: string | null; done: boolean; }
 
 export default function ContactsPage() {
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -23,22 +24,37 @@ export default function ContactsPage() {
   const [newTask, setNewTask] = useState({ content: "", dueDate: "" });
 
   const fetchContacts = useCallback(async () => {
-    const params = new URLSearchParams();
-    if (search) params.set("search", search);
-    const res = await fetch(`/api/contacts?${params}`);
-    setContacts(await res.json());
+    try {
+      const params = new URLSearchParams();
+      if (search) params.set("search", search);
+      const res = await fetch(`/api/contacts?${params}`);
+      if (!res.ok) throw new Error("Failed to fetch contacts");
+      setContacts(await res.json());
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка загрузки контактов");
+    }
   }, [search]);
 
   const fetchAccounts = async () => {
-    const res = await fetch("/api/accounts");
-    setAccounts(await res.json());
+    try {
+      const res = await fetch("/api/accounts");
+      if (!res.ok) throw new Error("Failed to fetch accounts");
+      setAccounts(await res.json());
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка загрузки компаний");
+    }
   };
 
   useEffect(() => { fetchContacts(); }, [fetchContacts]);
 
   const fetchActivities = async (entityType: string, entityId: string) => {
-    const res = await fetch(`/api/activities?entityType=${entityType}&entityId=${entityId}`);
-    setActivities(await res.json());
+    try {
+      const res = await fetch(`/api/activities?entityType=${entityType}&entityId=${entityId}`);
+      if (!res.ok) throw new Error("Failed to fetch activities");
+      setActivities(await res.json());
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка загрузки активностей");
+    }
   };
 
   const openDetail = (c: Contact) => {
@@ -54,30 +70,91 @@ export default function ContactsPage() {
   };
 
   const handleCreate = async () => {
-    await fetch("/api/contacts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
-    setShowForm(false); setForm({ firstName: "", lastName: "", email: "", phone: "", position: "", accountId: "" }); fetchContacts();
+    if (!form.firstName.trim()) { alert("Имя обязательно"); return; }
+    if (!form.lastName.trim()) { alert("Фамилия обязательна"); return; }
+    if (!form.accountId) { alert("Выберите компанию"); return; }
+    try {
+      const res = await fetch("/api/contacts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка создания");
+      }
+      setShowForm(false); setForm({ firstName: "", lastName: "", email: "", phone: "", position: "", accountId: "" }); fetchContacts();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка создания контакта");
+    }
   };
 
   const handleUpdate = async () => {
     if (!editingContact) return;
-    await fetch(`/api/contacts/${editingContact.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
-    setEditingContact(null); fetchContacts();
+    if (!form.firstName.trim()) { alert("Имя обязательно"); return; }
+    if (!form.lastName.trim()) { alert("Фамилия обязательна"); return; }
+    if (!form.accountId) { alert("Выберите компанию"); return; }
+    try {
+      const res = await fetch(`/api/contacts/${editingContact.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка обновления");
+      }
+      setEditingContact(null); fetchContacts();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка обновления контакта");
+    }
   };
 
   const handleDelete = async (id: string) => {
-    await fetch(`/api/contacts/${id}`, { method: "DELETE" }); fetchContacts();
+    if (!confirm("Удалить контакт?")) return;
+    try {
+      const res = await fetch(`/api/contacts/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка удаления");
+      }
+      fetchContacts();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка удаления контакта");
+    }
   };
 
   const addNote = async () => {
-    if (!showDetail || !newNote) return;
-    await fetch("/api/activities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "note", content: newNote, entityType: "contact", entityId: showDetail.id }) });
-    setNewNote(""); fetchActivities("contact", showDetail.id);
+    if (!showDetail || !newNote.trim()) return;
+    try {
+      const res = await fetch("/api/activities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "note", content: newNote, entityType: "contact", entityId: showDetail.id }) });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка создания заметки");
+      }
+      setNewNote(""); fetchActivities("contact", showDetail.id);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка создания заметки");
+    }
   };
 
   const addTask = async () => {
-    if (!showDetail || !newTask.content) return;
-    await fetch("/api/activities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "task", content: newTask.content, dueDate: newTask.dueDate ? new Date(newTask.dueDate).toISOString() : null, entityType: "contact", entityId: showDetail.id }) });
-    setNewTask({ content: "", dueDate: "" }); fetchActivities("contact", showDetail.id);
+    if (!showDetail || !newTask.content.trim()) return;
+    try {
+      const res = await fetch("/api/activities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "task", content: newTask.content, dueDate: newTask.dueDate ? new Date(newTask.dueDate).toISOString() : null, entityType: "contact", entityId: showDetail.id }) });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка создания задачи");
+      }
+      setNewTask({ content: "", dueDate: "" }); fetchActivities("contact", showDetail.id);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка создания задачи");
+    }
+  };
+
+  const toggleDone = async (a: Activity) => {
+    try {
+      const res = await fetch(`/api/activities/${a.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: !a.done }) });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка обновления");
+      }
+      if (showDetail) fetchActivities("contact", showDetail.id);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка обновления задачи");
+    }
   };
 
   return (
@@ -155,11 +232,18 @@ export default function ContactsPage() {
               <div className="form-group"><label>Добавить заметку</label><div style={{ display: "flex", gap: 8 }}><input value={newNote} onChange={(e) => setNewNote(e.target.value)} placeholder="Текст..." /><button className="btn btn-primary btn-sm" onClick={addNote}>+</button></div></div>
               <div className="form-group"><label>Добавить задачу</label><div style={{ display: "flex", gap: 8 }}><input value={newTask.content} onChange={(e) => setNewTask({ ...newTask, content: e.target.value })} placeholder="Описание..." /><input type="date" value={newTask.dueDate} onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })} /><button className="btn btn-primary btn-sm" onClick={addTask}>+</button></div></div>
             </div>
-            {activities.map((a: Activity) => (
+            {activities.map((a) => (
               <div key={a.id} className={`activity-item ${a.type === "task" && !a.done && a.dueDate && new Date(a.dueDate) < new Date() ? "task-overdue" : ""}`}>
                 <div className="activity-type">{a.type === "note" ? "Заметка" : "Задача"}</div>
                 <div className="activity-content">{a.content}</div>
-                <div className="activity-meta">{a.dueDate && `Срок: ${new Date(a.dueDate).toLocaleDateString("ru-RU")} | `}{a.type === "task" && (a.done ? "✓ Выполнено" : "○ В работе")}</div>
+                <div className="activity-meta">
+                  {a.dueDate && `Срок: ${new Date(a.dueDate).toLocaleDateString("ru-RU")} | `}
+                  {a.type === "task" && (
+                    <span style={{ cursor: "pointer" }} onClick={() => toggleDone(a)}>
+                      {a.done ? "✓ Выполнено" : "○ В работе"}
+                    </span>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -168,5 +252,3 @@ export default function ContactsPage() {
     </div>
   );
 }
-
-interface Activity { id: string; type: string; content: string; dueDate: string | null; done: boolean; }

@@ -10,6 +10,7 @@ interface Account {
 
 interface Contact { id: string; firstName: string; lastName: string; email: string | null; phone: string | null; position: string | null; }
 interface Opportunity { id: string; name: string; amount: number | null; stage: { name: string }; }
+interface Activity { id: string; type: string; content: string; dueDate: string | null; done: boolean; }
 
 export default function AccountsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -26,24 +27,39 @@ export default function AccountsPage() {
   const [oppForm, setOppForm] = useState({ name: "", amount: "" });
 
   const fetchAccounts = useCallback(async () => {
-    const params = new URLSearchParams();
-    if (search) params.set("search", search);
-    const res = await fetch(`/api/accounts?${params}`);
-    setAccounts(await res.json());
+    try {
+      const params = new URLSearchParams();
+      if (search) params.set("search", search);
+      const res = await fetch(`/api/accounts?${params}`);
+      if (!res.ok) throw new Error("Failed to fetch accounts");
+      setAccounts(await res.json());
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка загрузки компаний");
+    }
   }, [search]);
 
   useEffect(() => { fetchAccounts(); }, [fetchAccounts]);
 
   const fetchDetail = async (id: string) => {
-    const res = await fetch(`/api/accounts/${id}`);
-    const data = await res.json();
-    setDetailData({ contacts: data.contacts, opportunities: data.opportunities });
-    fetchActivities("account", id);
+    try {
+      const res = await fetch(`/api/accounts/${id}`);
+      if (!res.ok) throw new Error("Failed to fetch account");
+      const data = await res.json();
+      setDetailData({ contacts: data.contacts, opportunities: data.opportunities });
+      fetchActivities("account", id);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка загрузки компании");
+    }
   };
 
   const fetchActivities = async (entityType: string, entityId: string) => {
-    const res = await fetch(`/api/activities?entityType=${entityType}&entityId=${entityId}`);
-    setActivities(await res.json());
+    try {
+      const res = await fetch(`/api/activities?entityType=${entityType}&entityId=${entityId}`);
+      if (!res.ok) throw new Error("Failed to fetch activities");
+      setActivities(await res.json());
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка загрузки активностей");
+    }
   };
 
   const openDetail = (account: Account) => {
@@ -52,30 +68,57 @@ export default function AccountsPage() {
   };
 
   const handleCreate = async () => {
-    await fetch("/api/accounts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    });
-    setShowForm(false);
-    setForm({ name: "", industry: "", website: "", phone: "", address: "" });
-    fetchAccounts();
+    if (!form.name.trim()) { alert("Название обязательно"); return; }
+    try {
+      const res = await fetch("/api/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка создания");
+      }
+      setShowForm(false);
+      setForm({ name: "", industry: "", website: "", phone: "", address: "" });
+      fetchAccounts();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка создания компании");
+    }
   };
 
   const handleUpdate = async () => {
     if (!editingAccount) return;
-    await fetch(`/api/accounts/${editingAccount.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    });
-    setEditingAccount(null);
-    fetchAccounts();
+    if (!form.name.trim()) { alert("Название обязательно"); return; }
+    try {
+      const res = await fetch(`/api/accounts/${editingAccount.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка обновления");
+      }
+      setEditingAccount(null);
+      fetchAccounts();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка обновления компании");
+    }
   };
 
   const handleDelete = async (id: string) => {
-    await fetch(`/api/accounts/${id}`, { method: "DELETE" });
-    fetchAccounts();
+    if (!confirm("Удалить компанию?")) return;
+    try {
+      const res = await fetch(`/api/accounts/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка удаления");
+      }
+      fetchAccounts();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка удаления компании");
+    }
   };
 
   const openEdit = (a: Account) => {
@@ -85,46 +128,82 @@ export default function AccountsPage() {
 
   const createOpportunity = async () => {
     if (!showDetail) return;
-    const stagesRes = await fetch("/api/opportunities");
-    const allOpps = await stagesRes.json();
-    const prospectingStage = allOpps.find((o: { stage: { name: string } }) => o.stage.name === "prospecting")?.stage;
-    if (!prospectingStage) { alert("Stage 'prospecting' not found"); return; }
-    const res = await fetch("/api/opportunities", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: oppForm.name, amount: oppForm.amount ? Number(oppForm.amount) : null, accountId: showDetail.id, stageId: prospectingStage.id }),
-    });
-    if (res.ok) {
+    if (!oppForm.name.trim()) { alert("Название сделки обязательно"); return; }
+    try {
+      const stagesRes = await fetch("/api/opportunities");
+      const allOpps = await stagesRes.json();
+      const prospectingStage = allOpps.find((o: { stage: { name: string } }) => o.stage.name === "prospecting")?.stage;
+      if (!prospectingStage) { alert("Stage 'prospecting' not found"); return; }
+      const res = await fetch("/api/opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: oppForm.name, amount: oppForm.amount ? Number(oppForm.amount) : null, accountId: showDetail.id, stageId: prospectingStage.id }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка создания сделки");
+      }
       setShowCreateOpp(false);
       setOppForm({ name: "", amount: "" });
       fetchDetail(showDetail.id);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка создания сделки");
     }
   };
 
   const addNote = async () => {
-    if (!showDetail || !newNote) return;
-    await fetch("/api/activities", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "note", content: newNote, entityType: "account", entityId: showDetail.id }),
-    });
-    setNewNote("");
-    fetchActivities("account", showDetail.id);
+    if (!showDetail || !newNote.trim()) return;
+    try {
+      const res = await fetch("/api/activities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "note", content: newNote, entityType: "account", entityId: showDetail.id }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка создания заметки");
+      }
+      setNewNote("");
+      fetchActivities("account", showDetail.id);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка создания заметки");
+    }
   };
 
   const addTask = async () => {
-    if (!showDetail || !newTask.content) return;
-    await fetch("/api/activities", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "task", content: newTask.content,
-        dueDate: newTask.dueDate ? new Date(newTask.dueDate).toISOString() : null,
-        entityType: "account", entityId: showDetail.id,
-      }),
-    });
-    setNewTask({ content: "", dueDate: "" });
-    fetchActivities("account", showDetail.id);
+    if (!showDetail || !newTask.content.trim()) return;
+    try {
+      const res = await fetch("/api/activities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "task", content: newTask.content,
+          dueDate: newTask.dueDate ? new Date(newTask.dueDate).toISOString() : null,
+          entityType: "account", entityId: showDetail.id,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка создания задачи");
+      }
+      setNewTask({ content: "", dueDate: "" });
+      fetchActivities("account", showDetail.id);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка создания задачи");
+    }
+  };
+
+  const toggleDone = async (a: Activity) => {
+    try {
+      const res = await fetch(`/api/activities/${a.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: !a.done }) });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка обновления");
+      }
+      if (showDetail) fetchActivities("account", showDetail.id);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка обновления задачи");
+    }
   };
 
   const formatMoney = (val: number | null) =>
@@ -206,7 +285,7 @@ export default function AccountsPage() {
 
             {showCreateOpp && (
               <div style={{ marginTop: 16, padding: 16, background: "#f9f9f9", borderRadius: 8 }}>
-                <div className="form-group"><label>Название сделки</label><input value={oppForm.name} onChange={(e) => setOppForm({ ...oppForm, name: e.target.value })} /></div>
+                <div className="form-group"><label>Название сделки *</label><input value={oppForm.name} onChange={(e) => setOppForm({ ...oppForm, name: e.target.value })} /></div>
                 <div className="form-group"><label>Сумма</label><input type="number" value={oppForm.amount} onChange={(e) => setOppForm({ ...oppForm, amount: e.target.value })} /></div>
                 <div className="form-actions">
                   <button className="btn btn-primary" onClick={createOpportunity}>Создать</button>
@@ -238,11 +317,18 @@ export default function AccountsPage() {
               <div className="form-group"><label>Добавить заметку</label><div style={{ display: "flex", gap: 8 }}><input value={newNote} onChange={(e) => setNewNote(e.target.value)} placeholder="Текст..." /><button className="btn btn-primary btn-sm" onClick={addNote}>+</button></div></div>
               <div className="form-group"><label>Добавить задачу</label><div style={{ display: "flex", gap: 8 }}><input value={newTask.content} onChange={(e) => setNewTask({ ...newTask, content: e.target.value })} placeholder="Описание..." /><input type="date" value={newTask.dueDate} onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })} /><button className="btn btn-primary btn-sm" onClick={addTask}>+</button></div></div>
             </div>
-            {activities.map((a: Activity) => (
+            {activities.map((a) => (
               <div key={a.id} className={`activity-item ${a.type === "task" && !a.done && a.dueDate && new Date(a.dueDate) < new Date() ? "task-overdue" : ""}`}>
                 <div className="activity-type">{a.type === "note" ? "Заметка" : "Задача"}</div>
                 <div className="activity-content">{a.content}</div>
-                <div className="activity-meta">{a.dueDate && `Срок: ${new Date(a.dueDate).toLocaleDateString("ru-RU")} | `}{a.type === "task" && (a.done ? "✓ Выполнено" : "○ В работе")}</div>
+                <div className="activity-meta">
+                  {a.dueDate && `Срок: ${new Date(a.dueDate).toLocaleDateString("ru-RU")} | `}
+                  {a.type === "task" && (
+                    <span style={{ cursor: "pointer" }} onClick={() => toggleDone(a)}>
+                      {a.done ? "✓ Выполнено" : "○ В работе"}
+                    </span>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -251,5 +337,3 @@ export default function AccountsPage() {
     </div>
   );
 }
-
-interface Activity { id: string; type: string; content: string; dueDate: string | null; done: boolean; }

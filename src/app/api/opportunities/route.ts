@@ -1,36 +1,50 @@
 import { prisma } from "@/lib/prisma";
 import { opportunitySchema } from "@/lib/validation";
 import { NextRequest, NextResponse } from "next/server";
+import { ZodError } from "zod";
 
 export async function GET(req: NextRequest) {
-  const url = new URL(req.url);
-  const search = url.searchParams.get("search") || "";
-  const stage = url.searchParams.get("stage") || "";
+  try {
+    const url = new URL(req.url);
+    const search = url.searchParams.get("search") || "";
+    const stage = url.searchParams.get("stage") || "";
 
-  const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = {};
 
-  if (search) {
-    where.OR = [
-      { name: { contains: search, mode: "insensitive" } },
-    ];
+    if (search) {
+      where.OR = [
+        { name: { contains: search, mode: "insensitive" } },
+      ];
+    }
+
+    if (stage) where.stage = { name: stage };
+
+    const opportunities = await prisma.opportunity.findMany({
+      where: where as never,
+      orderBy: { createdAt: "desc" },
+      include: { account: true, stage: true },
+    });
+
+    return NextResponse.json(opportunities);
+  } catch (e) {
+    console.error("GET /api/opportunities error:", e);
+    return NextResponse.json({ error: "Failed to fetch opportunities" }, { status: 500 });
   }
-
-  if (stage) where.stage = { name: stage };
-
-  const opportunities = await prisma.opportunity.findMany({
-    where: where as never,
-    orderBy: { createdAt: "desc" },
-    include: { account: true, stage: true },
-  });
-
-  return NextResponse.json(opportunities);
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const parsed = opportunitySchema.parse(body);
+  try {
+    const body = await req.json();
+    const parsed = opportunitySchema.parse(body);
 
-  const opportunity = await prisma.opportunity.create({ data: parsed });
+    const opportunity = await prisma.opportunity.create({ data: parsed });
 
-  return NextResponse.json(opportunity, { status: 201 });
+    return NextResponse.json(opportunity, { status: 201 });
+  } catch (e) {
+    if (e instanceof ZodError) {
+      return NextResponse.json({ error: e.errors.map((err) => err.message).join(", ") }, { status: 400 });
+    }
+    console.error("POST /api/opportunities error:", e);
+    return NextResponse.json({ error: "Failed to create opportunity" }, { status: 500 });
+  }
 }

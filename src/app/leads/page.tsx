@@ -17,6 +17,8 @@ interface Lead {
   opportunity: { id: string; name: string } | null;
 }
 
+interface Activity { id: string; type: string; content: string; dueDate: string | null; done: boolean; }
+
 export default function LeadsPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [search, setSearch] = useState("");
@@ -38,21 +40,29 @@ export default function LeadsPage() {
   const [newTask, setNewTask] = useState({ content: "", dueDate: "" });
 
   const fetchLeads = useCallback(async () => {
-    const params = new URLSearchParams();
-    if (search) params.set("search", search);
-    if (sourceFilter) params.set("source", sourceFilter);
-    if (statusFilter) params.set("status", statusFilter);
-    const res = await fetch(`/api/leads?${params}`);
-    const data = await res.json();
-    setLeads(data);
+    try {
+      const params = new URLSearchParams();
+      if (search) params.set("search", search);
+      if (sourceFilter) params.set("source", sourceFilter);
+      if (statusFilter) params.set("status", statusFilter);
+      const res = await fetch(`/api/leads?${params}`);
+      if (!res.ok) throw new Error("Failed to fetch leads");
+      setLeads(await res.json());
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка загрузки лидов");
+    }
   }, [search, sourceFilter, statusFilter]);
 
   useEffect(() => { fetchLeads(); }, [fetchLeads]);
 
   const fetchActivities = useCallback(async (entityType: string, entityId: string) => {
-    const res = await fetch(`/api/activities?entityType=${entityType}&entityId=${entityId}`);
-    const data = await res.json();
-    setActivities(data);
+    try {
+      const res = await fetch(`/api/activities?entityType=${entityType}&entityId=${entityId}`);
+      if (!res.ok) throw new Error("Failed to fetch activities");
+      setActivities(await res.json());
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка загрузки активностей");
+    }
   }, []);
 
   const openDetail = (lead: Lead) => {
@@ -61,78 +71,146 @@ export default function LeadsPage() {
   };
 
   const handleCreate = async () => {
-    await fetch("/api/leads", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...form,
-        budget: form.budget ? Number(form.budget) : null,
-      }),
-    });
-    setShowForm(false);
-    setForm({ name: "", email: "", phone: "", companyName: "", source: "site", notes: "", budget: "" });
-    fetchLeads();
+    if (!form.name.trim()) { alert("Название обязательно"); return; }
+    try {
+      const res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...form,
+          budget: form.budget ? Number(form.budget) : null,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка создания");
+      }
+      setShowForm(false);
+      setForm({ name: "", email: "", phone: "", companyName: "", source: "site", notes: "", budget: "" });
+      fetchLeads();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка создания лида");
+    }
   };
 
   const handleUpdate = async () => {
     if (!editingLead) return;
-    await fetch(`/api/leads/${editingLead.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...form,
-        budget: form.budget ? Number(form.budget) : null,
-      }),
-    });
-    setEditingLead(null);
-    fetchLeads();
+    if (!form.name.trim()) { alert("Название обязательно"); return; }
+    try {
+      const res = await fetch(`/api/leads/${editingLead.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...form,
+          budget: form.budget ? Number(form.budget) : null,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка обновления");
+      }
+      setEditingLead(null);
+      fetchLeads();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка обновления лида");
+    }
   };
 
   const handleDelete = async (id: string) => {
-    await fetch(`/api/leads/${id}`, { method: "DELETE" });
-    fetchLeads();
+    if (!confirm("Удалить лид?")) return;
+    try {
+      const res = await fetch(`/api/leads/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка удаления");
+      }
+      fetchLeads();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка удаления лида");
+    }
   };
 
   const handleConvert = async () => {
     if (!showConvert) return;
-    await fetch(`/api/leads/${showConvert.id}/convert`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        createOpportunity: convertForm.createOpportunity,
-        opportunityName: convertForm.opportunityName || undefined,
-        opportunityAmount: convertForm.opportunityAmount ? Number(convertForm.opportunityAmount) : null,
-      }),
-    });
-    setShowConvert(null);
-    setConvertForm({ createOpportunity: false, opportunityName: "", opportunityAmount: "" });
-    fetchLeads();
+    try {
+      const res = await fetch(`/api/leads/${showConvert.id}/convert`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          createOpportunity: convertForm.createOpportunity,
+          opportunityName: convertForm.opportunityName || undefined,
+          opportunityAmount: convertForm.opportunityAmount ? Number(convertForm.opportunityAmount) : null,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка конвертации");
+      }
+      setShowConvert(null);
+      setConvertForm({ createOpportunity: false, opportunityName: "", opportunityAmount: "" });
+      fetchLeads();
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка конвертации лида");
+    }
   };
 
   const addNote = async () => {
-    if (!showDetail || !newNote) return;
-    await fetch("/api/activities", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "note", content: newNote, entityType: "lead", entityId: showDetail.id }),
-    });
-    setNewNote("");
-    fetchActivities("lead", showDetail.id);
+    if (!showDetail || !newNote.trim()) return;
+    try {
+      const res = await fetch("/api/activities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "note", content: newNote, entityType: "lead", entityId: showDetail.id }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка создания заметки");
+      }
+      setNewNote("");
+      fetchActivities("lead", showDetail.id);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка создания заметки");
+    }
   };
 
   const addTask = async () => {
-    if (!showDetail || !newTask.content) return;
-    await fetch("/api/activities", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "task", content: newTask.content,
-        dueDate: newTask.dueDate ? new Date(newTask.dueDate).toISOString() : null,
-        entityType: "lead", entityId: showDetail.id,
-      }),
-    });
-    setNewTask({ content: "", dueDate: "" });
-    fetchActivities("lead", showDetail.id);
+    if (!showDetail || !newTask.content.trim()) return;
+    try {
+      const res = await fetch("/api/activities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "task", content: newTask.content,
+          dueDate: newTask.dueDate ? new Date(newTask.dueDate).toISOString() : null,
+          entityType: "lead", entityId: showDetail.id,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка создания задачи");
+      }
+      setNewTask({ content: "", dueDate: "" });
+      fetchActivities("lead", showDetail.id);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка создания задачи");
+    }
+  };
+
+  const toggleDone = async (a: Activity) => {
+    try {
+      const res = await fetch(`/api/activities/${a.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ done: !a.done }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка обновления");
+      }
+      if (showDetail) fetchActivities("lead", showDetail.id);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка обновления задачи");
+    }
   };
 
   const openEdit = (lead: Lead) => {
@@ -321,13 +399,17 @@ export default function LeadsPage() {
                 </div>
               </div>
             </div>
-            {activities.map((a: Activity) => (
+            {activities.map((a) => (
               <div key={a.id} className={`activity-item ${a.type === "task" && !a.done && a.dueDate && new Date(a.dueDate) < new Date() ? "task-overdue" : ""}`}>
                 <div className="activity-type">{a.type === "note" ? "Заметка" : "Задача"}</div>
                 <div className="activity-content">{a.content}</div>
                 <div className="activity-meta">
                   {a.dueDate && `Срок: ${new Date(a.dueDate).toLocaleDateString("ru-RU")} | `}
-                  {a.type === "task" && (a.done ? "✓ Выполнено" : "○ В работе")}
+                  {a.type === "task" && (
+                    <span style={{ cursor: "pointer" }} onClick={() => toggleDone(a)}>
+                      {a.done ? "✓ Выполнено" : "○ В работе"}
+                    </span>
+                  )}
                 </div>
               </div>
             ))}
@@ -382,9 +464,4 @@ export default function LeadsPage() {
       )}
     </div>
   );
-}
-
-interface Activity {
-  id: string; type: string; content: string;
-  dueDate: string | null; done: boolean;
 }
