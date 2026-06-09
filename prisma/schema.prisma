@@ -87,7 +87,8 @@ model Contact {
   accountId String
   account   Account @relation(fields: [accountId], references: [id])
 
-  leads Lead[]
+  leads         Lead[]
+  opportunities Opportunity[]
 }
 
 model Opportunity {
@@ -100,9 +101,11 @@ model Opportunity {
 
   accountId String
   stageId   String
+  contactId String?
 
-  account Account @relation(fields: [accountId], references: [id])
-  stage   Stage   @relation(fields: [stageId], references: [id])
+  account Account  @relation(fields: [accountId], references: [id])
+  stage   Stage    @relation(fields: [stageId], references: [id])
+  contact Contact? @relation(fields: [contactId], references: [id])
 
   leads Lead[]
 }

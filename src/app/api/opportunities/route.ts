@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
     ];
   }
 
-  if (stage) where.stageId = stage;
+  if (stage) where.stage = { name: stage };
 
   const opportunities = await prisma.opportunity.findMany({
     where: where as never,
