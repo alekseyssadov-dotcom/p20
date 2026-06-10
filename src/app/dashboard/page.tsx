@@ -72,7 +72,7 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="container">
+    <div className="container" style={{ paddingTop: 32 }}>
       <div className="page-header">
         <h1>Dashboard</h1>
         <button className="btn btn-secondary" onClick={fetchData}>Обновить</button>

@@ -405,3 +405,68 @@ tr:hover td {
 .link:hover {
   text-decoration: underline;
 }
+
+.floating-nav-btn {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 200;
+  padding: 12px 24px;
+  background: #e94560;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(233, 69, 96, 0.4);
+  transition: background 0.15s, transform 0.15s;
+}
+
+.floating-nav-btn:hover {
+  background: #d63850;
+  transform: translateY(-1px);
+}
+
+.error-dialog-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 300;
+}
+
+.error-dialog {
+  background: #fff;
+  border-radius: 12px;
+  padding: 24px 32px;
+  max-width: 400px;
+  width: 100%;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+  text-align: center;
+}
+
+.error-dialog h3 {
+  color: #ff4757;
+  margin-bottom: 12px;
+}
+
+.error-dialog p {
+  font-size: 14px;
+  color: #666;
+  margin-bottom: 16px;
+}
+
+.saved-item {
+  padding: 8px 12px;
+  margin-top: 6px;
+  background: #f5f7fa;
+  border-radius: 6px;
+  font-size: 13px;
+  border-left: 3px solid #e94560;
+}

@@ -11,6 +11,18 @@ interface Contact {
 interface Account { id: string; name: string; }
 interface Activity { id: string; type: string; content: string; dueDate: string | null; done: boolean; }
 
+function ErrorDialog({ message, onClose }: { message: string; onClose: () => void }) {
+  return (
+    <div className="error-dialog-overlay" onClick={onClose}>
+      <div className="error-dialog" onClick={(e) => e.stopPropagation()}>
+        <h3>Ошибка заполнения</h3>
+        <p>{message}</p>
+        <button className="btn btn-primary" onClick={onClose}>OK</button>
+      </div>
+    </div>
+  );
+}
+
 export default function ContactsPage() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [search, setSearch] = useState("");
@@ -18,10 +30,16 @@ export default function ContactsPage() {
   const [editingContact, setEditingContact] = useState<Contact | null>(null);
   const [showDetail, setShowDetail] = useState<Contact | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [form, setForm] = useState({ firstName: "", lastName: "", email: "", phone: "", position: "", accountId: "" });
+  const [errorDialog, setErrorDialog] = useState<string | null>(null);
+  const [form, setForm] = useState({ firstName: "", lastName: "", email: "", phone: "", position: "", accountId: "", customCompany: "" });
+  const [useCustomCompany, setUseCustomCompany] = useState(false);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [newNote, setNewNote] = useState("");
   const [newTask, setNewTask] = useState({ content: "", dueDate: "" });
+
+  const [editDetail, setEditDetail] = useState({
+    firstName: "", lastName: "", companyName: "", position: "", phone: "", email: "",
+  });
 
   const fetchContacts = useCallback(async () => {
     try {
@@ -59,27 +77,89 @@ export default function ContactsPage() {
 
   const openDetail = (c: Contact) => {
     setShowDetail(c);
+    setNewNote("");
+    setNewTask({ content: "", dueDate: "" });
+    setEditDetail({
+      firstName: c.firstName,
+      lastName: c.lastName,
+      companyName: c.account.name,
+      position: c.position || "",
+      phone: c.phone || "",
+      email: c.email || "",
+    });
     fetchActivities("contact", c.id);
   };
 
-  const openCreate = () => { setShowForm(true); fetchAccounts(); };
+  const openCreate = () => {
+    setShowForm(true);
+    setUseCustomCompany(false);
+    setForm({ firstName: "", lastName: "", email: "", phone: "", position: "", accountId: "", customCompany: "" });
+    fetchAccounts();
+  };
+
   const openEdit = (c: Contact) => {
     setEditingContact(c);
-    setForm({ firstName: c.firstName, lastName: c.lastName, email: c.email || "", phone: c.phone || "", position: c.position || "", accountId: c.account.id });
+    setUseCustomCompany(false);
+    setForm({ firstName: c.firstName, lastName: c.lastName, email: c.email || "", phone: c.phone || "", position: c.position || "", accountId: c.account.id, customCompany: "" });
     fetchAccounts();
   };
 
   const handleCreate = async () => {
-    if (!form.firstName.trim()) { alert("Имя обязательно"); return; }
-    if (!form.lastName.trim()) { alert("Фамилия обязательна"); return; }
-    if (!form.accountId) { alert("Выберите компанию"); return; }
+    const missing: string[] = [];
+    if (!form.firstName.trim()) missing.push("Имя");
+    if (!form.lastName.trim()) missing.push("Фамилия");
+    if (!form.phone.trim()) missing.push("Телефон");
+    if (!form.email.trim()) missing.push("Email");
+    if (!form.position.trim()) missing.push("Должность");
+
+    let accountId = form.accountId;
+    if (useCustomCompany) {
+      if (!form.customCompany.trim()) {
+        missing.push("Компания");
+      }
+    } else {
+      if (!accountId) missing.push("Компания");
+    }
+
+    if (missing.length > 0) {
+      setErrorDialog("Не заполнены обязательные поля: " + missing.join(", "));
+      return;
+    }
+
     try {
-      const res = await fetch("/api/contacts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+      if (useCustomCompany) {
+        const accRes = await fetch("/api/accounts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: form.customCompany, website: "", phone: "" }),
+        });
+        if (!accRes.ok) {
+          const err = await accRes.json();
+          throw new Error(err.error || "Ошибка создания компании");
+        }
+        const acc = await accRes.json();
+        accountId = acc.id;
+      }
+
+      const res = await fetch("/api/contacts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          firstName: form.firstName,
+          lastName: form.lastName,
+          email: form.email || null,
+          phone: form.phone || null,
+          position: form.position || null,
+          accountId,
+        }),
+      });
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.error || "Ошибка создания");
       }
-      setShowForm(false); setForm({ firstName: "", lastName: "", email: "", phone: "", position: "", accountId: "" }); fetchContacts();
+      setShowForm(false);
+      setForm({ firstName: "", lastName: "", email: "", phone: "", position: "", accountId: "", customCompany: "" });
+      fetchContacts();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка создания контакта");
     }
@@ -87,18 +167,61 @@ export default function ContactsPage() {
 
   const handleUpdate = async () => {
     if (!editingContact) return;
-    if (!form.firstName.trim()) { alert("Имя обязательно"); return; }
-    if (!form.lastName.trim()) { alert("Фамилия обязательна"); return; }
-    if (!form.accountId) { alert("Выберите компанию"); return; }
+    const missing: string[] = [];
+    if (!form.firstName.trim()) missing.push("Имя");
+    if (!form.lastName.trim()) missing.push("Фамилия");
+    if (!form.accountId) missing.push("Компания");
+    if (missing.length > 0) {
+      setErrorDialog("Не заполнены обязательные поля: " + missing.join(", "));
+      return;
+    }
     try {
-      const res = await fetch(`/api/contacts/${editingContact.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+      const res = await fetch(`/api/contacts/${editingContact.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.error || "Ошибка обновления");
       }
-      setEditingContact(null); fetchContacts();
+      setEditingContact(null);
+      fetchContacts();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка обновления контакта");
+    }
+  };
+
+  const handleSaveDetail = async () => {
+    if (!showDetail) return;
+    try {
+      const res = await fetch(`/api/contacts/${showDetail.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          firstName: editDetail.firstName,
+          lastName: editDetail.lastName,
+          phone: editDetail.phone || null,
+          email: editDetail.email || null,
+          position: editDetail.position || null,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка обновления");
+      }
+      setShowDetail({
+        ...showDetail,
+        firstName: editDetail.firstName,
+        lastName: editDetail.lastName,
+        phone: editDetail.phone || null,
+        email: editDetail.email || null,
+        position: editDetail.position || null,
+      });
+      fetchContacts();
+      alert("Изменения сохранены");
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка сохранения");
     }
   };
 
@@ -124,7 +247,8 @@ export default function ContactsPage() {
         const err = await res.json();
         throw new Error(err.error || "Ошибка создания заметки");
       }
-      setNewNote(""); fetchActivities("contact", showDetail.id);
+      setNewNote("");
+      fetchActivities("contact", showDetail.id);
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка создания заметки");
     }
@@ -138,7 +262,8 @@ export default function ContactsPage() {
         const err = await res.json();
         throw new Error(err.error || "Ошибка создания задачи");
       }
-      setNewTask({ content: "", dueDate: "" }); fetchActivities("contact", showDetail.id);
+      setNewTask({ content: "", dueDate: "" });
+      fetchActivities("contact", showDetail.id);
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка создания задачи");
     }
@@ -159,6 +284,8 @@ export default function ContactsPage() {
 
   return (
     <div className="container">
+      {errorDialog && <ErrorDialog message={errorDialog} onClose={() => setErrorDialog(null)} />}
+
       <div className="page-header">
         <h1>Контакты</h1>
         <button className="btn btn-primary" onClick={openCreate}>+ Новый контакт</button>
@@ -195,17 +322,36 @@ export default function ContactsPage() {
               <div className="form-group"><label>Фамилия *</label><input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} /></div>
             </div>
             <div className="form-row">
-              <div className="form-group"><label>Email</label><input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
-              <div className="form-group"><label>Телефон</label><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
+              <div className="form-group"><label>Email *</label><input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+              <div className="form-group"><label>Телефон *</label><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
             </div>
             <div className="form-row">
-              <div className="form-group"><label>Должность</label><input value={form.position} onChange={(e) => setForm({ ...form, position: e.target.value })} /></div>
+              <div className="form-group"><label>Должность *</label><input value={form.position} onChange={(e) => setForm({ ...form, position: e.target.value })} /></div>
               <div className="form-group">
                 <label>Компания *</label>
-                <select value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })}>
-                  <option value="">Выберите...</option>
-                  {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select>
+                {!editingContact && (
+                  <label style={{ fontSize: 12, fontWeight: 400, marginBottom: 4, display: "block" }}>
+                    <input
+                      type="checkbox"
+                      checked={useCustomCompany}
+                      onChange={(e) => setUseCustomCompany(e.target.checked)}
+                      style={{ width: "auto", marginRight: 4 }}
+                    />
+                    Новая компания
+                  </label>
+                )}
+                {useCustomCompany ? (
+                  <input
+                    value={form.customCompany}
+                    onChange={(e) => setForm({ ...form, customCompany: e.target.value })}
+                    placeholder="Название новой компании..."
+                  />
+                ) : (
+                  <select value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })}>
+                    <option value="">Выберите...</option>
+                    {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  </select>
+                )}
               </div>
             </div>
             <div className="form-actions">
@@ -221,10 +367,33 @@ export default function ContactsPage() {
           <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 600 }}>
             <h2>{showDetail.firstName} {showDetail.lastName}</h2>
             <div className="detail-grid">
-              <div className="detail-item"><label>Компания</label><span>{showDetail.account.name}</span></div>
-              <div className="detail-item"><label>Должность</label><span>{showDetail.position || "—"}</span></div>
-              <div className="detail-item"><label>Email</label><span>{showDetail.email || "—"}</span></div>
-              <div className="detail-item"><label>Телефон</label><span>{showDetail.phone || "—"}</span></div>
+              <div className="detail-item">
+                <label>Имя</label>
+                <input value={editDetail.firstName} onChange={(e) => setEditDetail({ ...editDetail, firstName: e.target.value })} />
+              </div>
+              <div className="detail-item">
+                <label>Фамилия</label>
+                <input value={editDetail.lastName} onChange={(e) => setEditDetail({ ...editDetail, lastName: e.target.value })} />
+              </div>
+              <div className="detail-item">
+                <label>Компания</label>
+                <span>{editDetail.companyName}</span>
+              </div>
+              <div className="detail-item">
+                <label>Должность</label>
+                <input value={editDetail.position} onChange={(e) => setEditDetail({ ...editDetail, position: e.target.value })} />
+              </div>
+              <div className="detail-item">
+                <label>Email</label>
+                <input value={editDetail.email} onChange={(e) => setEditDetail({ ...editDetail, email: e.target.value })} />
+              </div>
+              <div className="detail-item">
+                <label>Телефон</label>
+                <input value={editDetail.phone} onChange={(e) => setEditDetail({ ...editDetail, phone: e.target.value })} />
+              </div>
+            </div>
+            <div className="form-actions" style={{ marginTop: 12 }}>
+              <button className="btn btn-primary" onClick={handleSaveDetail}>Сохранить изменения</button>
             </div>
 
             <h3 style={{ marginTop: 24, marginBottom: 12 }}>Активности</h3>

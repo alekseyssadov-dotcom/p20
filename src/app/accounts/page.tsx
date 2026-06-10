@@ -12,6 +12,18 @@ interface Contact { id: string; firstName: string; lastName: string; email: stri
 interface Opportunity { id: string; name: string; amount: number | null; stage: { name: string }; }
 interface Activity { id: string; type: string; content: string; dueDate: string | null; done: boolean; }
 
+function ErrorDialog({ message, onClose }: { message: string; onClose: () => void }) {
+  return (
+    <div className="error-dialog-overlay" onClick={onClose}>
+      <div className="error-dialog" onClick={(e) => e.stopPropagation()}>
+        <h3>Ошибка заполнения</h3>
+        <p>{message}</p>
+        <button className="btn btn-primary" onClick={onClose}>OK</button>
+      </div>
+    </div>
+  );
+}
+
 export default function AccountsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [search, setSearch] = useState("");
@@ -19,12 +31,15 @@ export default function AccountsPage() {
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [showDetail, setShowDetail] = useState<Account | null>(null);
   const [detailData, setDetailData] = useState<{ contacts: Contact[]; opportunities: Opportunity[] } | null>(null);
-  const [form, setForm] = useState({ name: "", industry: "", website: "", phone: "", address: "" });
+  const [form, setForm] = useState({ name: "", website: "", phone: "" });
+  const [errorDialog, setErrorDialog] = useState<string | null>(null);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [newNote, setNewNote] = useState("");
   const [newTask, setNewTask] = useState({ content: "", dueDate: "" });
   const [showCreateOpp, setShowCreateOpp] = useState(false);
   const [oppForm, setOppForm] = useState({ name: "", amount: "" });
+
+  const [editDetail, setEditDetail] = useState({ website: "", phone: "" });
 
   const fetchAccounts = useCallback(async () => {
     try {
@@ -64,11 +79,21 @@ export default function AccountsPage() {
 
   const openDetail = (account: Account) => {
     setShowDetail(account);
+    setEditDetail({ website: account.website || "", phone: account.phone || "" });
+    setNewNote("");
+    setNewTask({ content: "", dueDate: "" });
     fetchDetail(account.id);
   };
 
   const handleCreate = async () => {
-    if (!form.name.trim()) { alert("Название обязательно"); return; }
+    const missing: string[] = [];
+    if (!form.name.trim()) missing.push("Название");
+    if (!form.website.trim()) missing.push("Сайт");
+    if (!form.phone.trim()) missing.push("Телефон");
+    if (missing.length > 0) {
+      setErrorDialog("Не заполнены обязательные поля: " + missing.join(", "));
+      return;
+    }
     try {
       const res = await fetch("/api/accounts", {
         method: "POST",
@@ -80,7 +105,7 @@ export default function AccountsPage() {
         throw new Error(err.error || "Ошибка создания");
       }
       setShowForm(false);
-      setForm({ name: "", industry: "", website: "", phone: "", address: "" });
+      setForm({ name: "", website: "", phone: "" });
       fetchAccounts();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка создания компании");
@@ -89,7 +114,14 @@ export default function AccountsPage() {
 
   const handleUpdate = async () => {
     if (!editingAccount) return;
-    if (!form.name.trim()) { alert("Название обязательно"); return; }
+    const missing: string[] = [];
+    if (!form.name.trim()) missing.push("Название");
+    if (!form.website.trim()) missing.push("Сайт");
+    if (!form.phone.trim()) missing.push("Телефон");
+    if (missing.length > 0) {
+      setErrorDialog("Не заполнены обязательные поля: " + missing.join(", "));
+      return;
+    }
     try {
       const res = await fetch(`/api/accounts/${editingAccount.id}`, {
         method: "PATCH",
@@ -104,6 +136,41 @@ export default function AccountsPage() {
       fetchAccounts();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка обновления компании");
+    }
+  };
+
+  const handleSaveDetail = async () => {
+    if (!showDetail) return;
+    try {
+      await fetch("/api/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entityType: "account",
+          entityId: showDetail.id,
+          fields: {
+            website: editDetail.website || null,
+            phone: editDetail.phone || null,
+          },
+        }),
+      });
+      const res = await fetch(`/api/accounts/${showDetail.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          website: editDetail.website || null,
+          phone: editDetail.phone || null,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка обновления");
+      }
+      setShowDetail({ ...showDetail, website: editDetail.website || null, phone: editDetail.phone || null });
+      fetchAccounts();
+      alert("Изменения сохранены");
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка сохранения");
     }
   };
 
@@ -123,7 +190,7 @@ export default function AccountsPage() {
 
   const openEdit = (a: Account) => {
     setEditingAccount(a);
-    setForm({ name: a.name, industry: a.industry || "", website: a.website || "", phone: a.phone || "", address: a.address || "" });
+    setForm({ name: a.name, website: a.website || "", phone: a.phone || "" });
   };
 
   const createOpportunity = async () => {
@@ -211,20 +278,24 @@ export default function AccountsPage() {
 
   return (
     <div className="container">
+      {errorDialog && <ErrorDialog message={errorDialog} onClose={() => setErrorDialog(null)} />}
+
       <div className="page-header">
         <h1>Компании</h1>
-        <button className="btn btn-primary" onClick={() => setShowForm(true)}>+ Новая компания</button>
+        <button className="btn btn-primary" onClick={() => {
+          setShowForm(true);
+          setForm({ name: "", website: "", phone: "" });
+        }}>+ Новая компания</button>
       </div>
 
       <div className="search-bar">
-        <input placeholder="Поиск по названию, отрасли..." value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input placeholder="Поиск по названию..." value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
 
       <table>
         <thead>
           <tr>
             <th>Название</th>
-            <th>Отрасль</th>
             <th>Телефон</th>
             <th>Контактов</th>
             <th>Сделок</th>
@@ -235,7 +306,6 @@ export default function AccountsPage() {
           {accounts.map((a) => (
             <tr key={a.id}>
               <td><span className="link" onClick={() => openDetail(a)}>{a.name}</span></td>
-              <td>{a.industry || "—"}</td>
               <td>{a.phone || "—"}</td>
               <td>{a._count.contacts}</td>
               <td>{a._count.opportunities}</td>
@@ -254,12 +324,8 @@ export default function AccountsPage() {
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h2>{editingAccount ? "Редактировать компанию" : "Новая компания"}</h2>
             <div className="form-group"><label>Название *</label><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-            <div className="form-row">
-              <div className="form-group"><label>Отрасль</label><input value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} /></div>
-              <div className="form-group"><label>Телефон</label><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
-            </div>
-            <div className="form-group"><label>Сайт</label><input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} /></div>
-            <div className="form-group"><label>Адрес</label><input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></div>
+            <div className="form-group"><label>Сайт *</label><input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} placeholder="https://..." /></div>
+            <div className="form-group"><label>Телефон *</label><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
             <div className="form-actions">
               <button className="btn btn-primary" onClick={editingAccount ? handleUpdate : handleCreate}>{editingAccount ? "Сохранить" : "Создать"}</button>
               <button className="btn btn-secondary" onClick={() => { setShowForm(false); setEditingAccount(null); }}>Отмена</button>
@@ -273,10 +339,17 @@ export default function AccountsPage() {
           <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 700 }}>
             <h2>{showDetail.name}</h2>
             <div className="detail-grid">
-              <div className="detail-item"><label>Отрасль</label><span>{showDetail.industry || "—"}</span></div>
-              <div className="detail-item"><label>Телефон</label><span>{showDetail.phone || "—"}</span></div>
-              <div className="detail-item"><label>Сайт</label><span>{showDetail.website || "—"}</span></div>
-              <div className="detail-item"><label>Адрес</label><span>{showDetail.address || "—"}</span></div>
+              <div className="detail-item">
+                <label>Сайт</label>
+                <input value={editDetail.website} onChange={(e) => setEditDetail({ ...editDetail, website: e.target.value })} />
+              </div>
+              <div className="detail-item">
+                <label>Телефон</label>
+                <input value={editDetail.phone} onChange={(e) => setEditDetail({ ...editDetail, phone: e.target.value })} />
+              </div>
+            </div>
+            <div className="form-actions" style={{ marginTop: 12 }}>
+              <button className="btn btn-primary" onClick={handleSaveDetail}>Сохранить изменения</button>
             </div>
 
             <div className="quick-actions">
@@ -306,7 +379,7 @@ export default function AccountsPage() {
                 <h3 style={{ marginTop: 16, marginBottom: 8 }}>Сделки ({detailData.opportunities.length})</h3>
                 {detailData.opportunities.map((o) => (
                   <div key={o.id} style={{ fontSize: 14, padding: "4px 0" }}>
-                    <span className="link">{o.name}</span> — {formatMoney(o.amount)} <span className={`badge badge-${o.stage.name}`}>{o.stage.name}</span>
+                    <span className="link">{o.name}</span> — {formatMoney(o.amount)} <span className={`badge badge-${o.stage.name}`} style={{ marginLeft: 8 }}>{o.stage.name}</span>
                   </div>
                 ))}
               </>

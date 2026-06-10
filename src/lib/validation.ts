@@ -14,8 +14,8 @@ export const leadSchema = z.object({
 export const accountSchema = z.object({
   name: z.string().min(1, "Name is required"),
   industry: z.string().optional().nullable(),
-  website: z.string().url().optional().nullable().or(z.literal("")),
-  phone: z.string().optional().nullable(),
+  website: z.string().min(1, "Website is required").optional().nullable().or(z.literal("")),
+  phone: z.string().min(1, "Phone is required").optional().nullable().or(z.literal("")),
   address: z.string().optional().nullable(),
 });
 

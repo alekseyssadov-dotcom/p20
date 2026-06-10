@@ -4,13 +4,26 @@ import { useState, useEffect, useCallback } from "react";
 
 interface Opportunity {
   id: string; name: string; amount: number | null; closeDate: string | null; accountId: string;
-  account: { id: string; name: string };
+  account: { id: string; name: string; phone: string | null; website: string | null };
   stage: { id: string; name: string; order: number };
+  contact: { id: string; firstName: string; lastName: string } | null;
 }
 
 interface Stage { id: string; name: string; order: number; }
 interface Account { id: string; name: string; }
 interface Activity { id: string; type: string; content: string; dueDate: string | null; done: boolean; }
+
+function ErrorDialog({ message, onClose }: { message: string; onClose: () => void }) {
+  return (
+    <div className="error-dialog-overlay" onClick={onClose}>
+      <div className="error-dialog" onClick={(e) => e.stopPropagation()}>
+        <h3>Ошибка заполнения</h3>
+        <p>{message}</p>
+        <button className="btn btn-primary" onClick={onClose}>OK</button>
+      </div>
+    </div>
+  );
+}
 
 export default function OpportunitiesPage() {
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
@@ -21,7 +34,9 @@ export default function OpportunitiesPage() {
   const [showDetail, setShowDetail] = useState<Opportunity | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editingOpp, setEditingOpp] = useState<Opportunity | null>(null);
-  const [form, setForm] = useState({ name: "", amount: "", closeDate: "", accountId: "", stageId: "" });
+  const [errorDialog, setErrorDialog] = useState<string | null>(null);
+  const [form, setForm] = useState({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "" });
+  const [useCustomCompany, setUseCustomCompany] = useState(false);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [newNote, setNewNote] = useState("");
   const [newTask, setNewTask] = useState({ content: "", dueDate: "" });
@@ -75,23 +90,29 @@ export default function OpportunitiesPage() {
 
   const openDetail = (o: Opportunity) => {
     setShowDetail(o);
+    setNewNote("");
+    setNewTask({ content: "", dueDate: "" });
     fetchActivities("opportunity", o.id);
   };
 
   const openCreate = () => {
     setShowForm(true);
+    setUseCustomCompany(false);
+    setForm({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "" });
     fetchAccountsList();
     fetchStagesDirect();
   };
 
   const openEdit = (o: Opportunity) => {
     setEditingOpp(o);
+    setUseCustomCompany(false);
     setForm({
       name: o.name,
       amount: o.amount?.toString() || "",
       closeDate: o.closeDate ? o.closeDate.slice(0, 10) : "",
       accountId: o.accountId,
       stageId: o.stage.id,
+      customCompany: "",
     });
     fetchAccountsList();
     fetchStagesDirect();
@@ -111,10 +132,41 @@ export default function OpportunitiesPage() {
   };
 
   const handleCreate = async () => {
-    if (!form.name.trim()) { alert("Название сделки обязательно"); return; }
-    if (!form.accountId) { alert("Выберите компанию"); return; }
-    if (!form.stageId) { alert("Выберите стадию"); return; }
+    const missing: string[] = [];
+    if (!form.name.trim()) missing.push("Название");
+    if (!form.amount.trim()) missing.push("Сумма");
+    if (!form.closeDate) missing.push("Дата закрытия");
+    if (!form.stageId) missing.push("Стадия");
+
+    let accountId = form.accountId;
+    if (useCustomCompany) {
+      if (!form.customCompany.trim()) {
+        missing.push("Компания");
+      }
+    } else {
+      if (!accountId) missing.push("Компания");
+    }
+
+    if (missing.length > 0) {
+      setErrorDialog("Не заполнены обязательные поля: " + missing.join(", "));
+      return;
+    }
+
     try {
+      if (useCustomCompany) {
+        const accRes = await fetch("/api/accounts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: form.customCompany, website: "", phone: "" }),
+        });
+        if (!accRes.ok) {
+          const err = await accRes.json();
+          throw new Error(err.error || "Ошибка создания компании");
+        }
+        const acc = await accRes.json();
+        accountId = acc.id;
+      }
+
       const res = await fetch("/api/opportunities", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -122,7 +174,7 @@ export default function OpportunitiesPage() {
           name: form.name,
           amount: form.amount ? Number(form.amount) : null,
           closeDate: form.closeDate ? new Date(form.closeDate).toISOString() : null,
-          accountId: form.accountId,
+          accountId,
           stageId: form.stageId,
         }),
       });
@@ -131,7 +183,7 @@ export default function OpportunitiesPage() {
         throw new Error(err.error || "Ошибка создания");
       }
       setShowForm(false);
-      setForm({ name: "", amount: "", closeDate: "", accountId: "", stageId: "" });
+      setForm({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "" });
       fetchOpportunities();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка создания сделки");
@@ -140,9 +192,14 @@ export default function OpportunitiesPage() {
 
   const handleUpdate = async () => {
     if (!editingOpp) return;
-    if (!form.name.trim()) { alert("Название сделки обязательно"); return; }
-    if (!form.accountId) { alert("Выберите компанию"); return; }
-    if (!form.stageId) { alert("Выберите стадию"); return; }
+    const missing: string[] = [];
+    if (!form.name.trim()) missing.push("Название");
+    if (!form.accountId) missing.push("Компания");
+    if (!form.stageId) missing.push("Стадия");
+    if (missing.length > 0) {
+      setErrorDialog("Не заполнены обязательные поля: " + missing.join(", "));
+      return;
+    }
     try {
       const res = await fetch(`/api/opportunities/${editingOpp.id}`, {
         method: "PATCH",
@@ -210,7 +267,8 @@ export default function OpportunitiesPage() {
         const err = await res.json();
         throw new Error(err.error || "Ошибка создания заметки");
       }
-      setNewNote(""); fetchActivities("opportunity", showDetail.id);
+      setNewNote("");
+      fetchActivities("opportunity", showDetail.id);
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка создания заметки");
     }
@@ -224,7 +282,8 @@ export default function OpportunitiesPage() {
         const err = await res.json();
         throw new Error(err.error || "Ошибка создания задачи");
       }
-      setNewTask({ content: "", dueDate: "" }); fetchActivities("opportunity", showDetail.id);
+      setNewTask({ content: "", dueDate: "" });
+      fetchActivities("opportunity", showDetail.id);
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка создания задачи");
     }
@@ -262,6 +321,8 @@ export default function OpportunitiesPage() {
 
   return (
     <div className="container">
+      {errorDialog && <ErrorDialog message={errorDialog} onClose={() => setErrorDialog(null)} />}
+
       <div className="page-header">
         <h1>Сделки</h1>
         <button className="btn btn-primary" onClick={openCreate}>+ Новая сделка</button>
@@ -309,7 +370,7 @@ export default function OpportunitiesPage() {
 
       <table>
         <thead>
-          <tr><th>Название</th><th>Компания</th><th>Сумма</th><th>Стадия</th><th>Действия</th></tr>
+          <tr><th>Название</th><th>Компания</th><th>Сумма</th><th>Статус</th><th>Стадия</th><th>Действия</th></tr>
         </thead>
         <tbody>
           {opportunities.map((o) => {
@@ -321,6 +382,7 @@ export default function OpportunitiesPage() {
                 <td><span className="link" onClick={() => openDetail(o)}>{o.name}</span></td>
                 <td>{o.account.name}</td>
                 <td>{formatMoney(o.amount)}</td>
+                <td><span className={`badge badge-${o.stage.name}`}>{isClosed ? (o.stage.name === "closed_won" ? "Закрыта (Победа)" : "Закрыта (Проигрыш)") : "Открыта"}</span></td>
                 <td><span className={`badge badge-${o.stage.name}`}>{o.stage.name}</span></td>
                 <td>
                   <button className="btn btn-secondary btn-sm" onClick={() => openEdit(o)}>✎</button>
@@ -351,21 +413,40 @@ export default function OpportunitiesPage() {
             </div>
             <div className="form-row">
               <div className="form-group">
-                <label>Сумма</label>
+                <label>Сумма *</label>
                 <input type="number" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
               </div>
               <div className="form-group">
-                <label>Дата закрытия</label>
+                <label>Дата закрытия *</label>
                 <input type="date" value={form.closeDate} onChange={(e) => setForm({ ...form, closeDate: e.target.value })} />
               </div>
             </div>
             <div className="form-row">
               <div className="form-group">
                 <label>Компания *</label>
-                <select value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })}>
-                  <option value="">Выберите...</option>
-                  {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select>
+                {!editingOpp && (
+                  <label style={{ fontSize: 12, fontWeight: 400, marginBottom: 4, display: "block" }}>
+                    <input
+                      type="checkbox"
+                      checked={useCustomCompany}
+                      onChange={(e) => setUseCustomCompany(e.target.checked)}
+                      style={{ width: "auto", marginRight: 4 }}
+                    />
+                    Новая компания
+                  </label>
+                )}
+                {useCustomCompany ? (
+                  <input
+                    value={form.customCompany}
+                    onChange={(e) => setForm({ ...form, customCompany: e.target.value })}
+                    placeholder="Название новой компании..."
+                  />
+                ) : (
+                  <select value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })}>
+                    <option value="">Выберите...</option>
+                    {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  </select>
+                )}
               </div>
               <div className="form-group">
                 <label>Стадия *</label>
@@ -392,6 +473,7 @@ export default function OpportunitiesPage() {
             <div className="detail-grid">
               <div className="detail-item"><label>Компания</label><span>{showDetail.account.name}</span></div>
               <div className="detail-item"><label>Сумма</label><span>{formatMoney(showDetail.amount)}</span></div>
+              <div className="detail-item"><label>Статус</label><span className={`badge badge-${showDetail.stage.name}`}>{["closed_won", "closed_lost"].includes(showDetail.stage.name) ? (showDetail.stage.name === "closed_won" ? "Закрыта (Победа)" : "Закрыта (Проигрыш)") : "Открыта"}</span></div>
               <div className="detail-item"><label>Стадия</label><span className={`badge badge-${showDetail.stage.name}`}>{showDetail.stage.name}</span></div>
               <div className="detail-item"><label>Закрытие</label><span>{showDetail.closeDate ? new Date(showDetail.closeDate).toLocaleDateString("ru-RU") : "—"}</span></div>
             </div>

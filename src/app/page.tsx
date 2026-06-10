@@ -1,5 +1,21 @@
-import { redirect } from "next/navigation";
+"use client";
+
+import { useState } from "react";
+import MainScreen from "./main-screen";
+import DashboardPage from "./dashboard/page";
 
 export default function Home() {
-  redirect("/leads");
+  const [screen, setScreen] = useState<"main" | "dashboard">("main");
+
+  return (
+    <div style={{ position: "relative", minHeight: "100vh" }}>
+      {screen === "main" ? <MainScreen /> : <DashboardPage />}
+      <button
+        className="floating-nav-btn"
+        onClick={() => setScreen(screen === "main" ? "dashboard" : "main")}
+      >
+        {screen === "main" ? "к Dashboard" : "На главный экран"}
+      </button>
+    </div>
+  );
 }

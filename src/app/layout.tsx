@@ -13,17 +13,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="ru">
-      <body>
-        <nav>
-          <span className="logo">CRM-lite</span>
-          <a href="/leads">Лиды</a>
-          <a href="/accounts">Компании</a>
-          <a href="/contacts">Контакты</a>
-          <a href="/opportunities">Сделки</a>
-          <a href="/dashboard">Dashboard</a>
-        </nav>
-        <main>{children}</main>
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

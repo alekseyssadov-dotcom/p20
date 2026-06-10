@@ -19,6 +19,18 @@ interface Lead {
 
 interface Activity { id: string; type: string; content: string; dueDate: string | null; done: boolean; }
 
+function ErrorDialog({ message, onClose }: { message: string; onClose: () => void }) {
+  return (
+    <div className="error-dialog-overlay" onClick={onClose}>
+      <div className="error-dialog" onClick={(e) => e.stopPropagation()}>
+        <h3>Ошибка заполнения</h3>
+        <p>{message}</p>
+        <button className="btn btn-primary" onClick={onClose}>OK</button>
+      </div>
+    </div>
+  );
+}
+
 export default function LeadsPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [search, setSearch] = useState("");
@@ -28,9 +40,10 @@ export default function LeadsPage() {
   const [editingLead, setEditingLead] = useState<Lead | null>(null);
   const [showDetail, setShowDetail] = useState<Lead | null>(null);
   const [showConvert, setShowConvert] = useState<Lead | null>(null);
+  const [errorDialog, setErrorDialog] = useState<string | null>(null);
   const [form, setForm] = useState({
     name: "", email: "", phone: "", companyName: "",
-    source: "site", notes: "", budget: "",
+    source: "site", notes: "", budget: "", website: "",
   });
   const [convertForm, setConvertForm] = useState({
     createOpportunity: false, opportunityName: "", opportunityAmount: "",
@@ -38,6 +51,10 @@ export default function LeadsPage() {
   const [activities, setActivities] = useState<Activity[]>([]);
   const [newNote, setNewNote] = useState("");
   const [newTask, setNewTask] = useState({ content: "", dueDate: "" });
+
+  const [editDetail, setEditDetail] = useState({
+    companyName: "", phone: "", email: "",
+  });
 
   const fetchLeads = useCallback(async () => {
     try {
@@ -67,17 +84,36 @@ export default function LeadsPage() {
 
   const openDetail = (lead: Lead) => {
     setShowDetail(lead);
+    setNewNote("");
+    setNewTask({ content: "", dueDate: "" });
+    setEditDetail({
+      companyName: lead.companyName || "",
+      phone: lead.phone || "",
+      email: lead.email || "",
+    });
     fetchActivities("lead", lead.id);
   };
 
   const handleCreate = async () => {
-    if (!form.name.trim()) { alert("Название обязательно"); return; }
+    const missing: string[] = [];
+    if (!form.name.trim()) missing.push("Название");
+    if (!form.website.trim()) missing.push("Сайт");
+    if (!form.phone.trim()) missing.push("Телефон");
+    if (missing.length > 0) {
+      setErrorDialog("Не заполнены обязательные поля: " + missing.join(", "));
+      return;
+    }
     try {
       const res = await fetch("/api/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...form,
+          name: form.name,
+          email: form.email || null,
+          phone: form.phone,
+          companyName: form.companyName || null,
+          source: form.source,
+          notes: form.notes || null,
           budget: form.budget ? Number(form.budget) : null,
         }),
       });
@@ -86,7 +122,7 @@ export default function LeadsPage() {
         throw new Error(err.error || "Ошибка создания");
       }
       setShowForm(false);
-      setForm({ name: "", email: "", phone: "", companyName: "", source: "site", notes: "", budget: "" });
+      setForm({ name: "", email: "", phone: "", companyName: "", source: "site", notes: "", budget: "", website: "" });
       fetchLeads();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка создания лида");
@@ -101,7 +137,12 @@ export default function LeadsPage() {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...form,
+          name: form.name,
+          email: form.email || null,
+          phone: form.phone || null,
+          companyName: form.companyName || null,
+          source: form.source,
+          notes: form.notes || null,
           budget: form.budget ? Number(form.budget) : null,
         }),
       });
@@ -154,45 +195,76 @@ export default function LeadsPage() {
     }
   };
 
-  const addNote = async () => {
-    if (!showDetail || !newNote.trim()) return;
+  const handleSaveActivities = async () => {
+    if (!showDetail) return;
+    const promises = [];
+    if (newNote.trim()) {
+      promises.push(
+        fetch("/api/activities", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "note", content: newNote, entityType: "lead", entityId: showDetail.id }),
+        })
+      );
+    }
+    if (newTask.content.trim()) {
+      promises.push(
+        fetch("/api/activities", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "task", content: newTask.content,
+            dueDate: newTask.dueDate ? new Date(newTask.dueDate).toISOString() : null,
+            entityType: "lead", entityId: showDetail.id,
+          }),
+        })
+      );
+    }
+    if (promises.length === 0) return;
     try {
-      const res = await fetch("/api/activities", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "note", content: newNote, entityType: "lead", entityId: showDetail.id }),
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Ошибка создания заметки");
-      }
+      await Promise.all(promises);
       setNewNote("");
+      setNewTask({ content: "", dueDate: "" });
       fetchActivities("lead", showDetail.id);
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Ошибка создания заметки");
+      alert(e instanceof Error ? e.message : "Ошибка сохранения");
     }
   };
 
-  const addTask = async () => {
-    if (!showDetail || !newTask.content.trim()) return;
+  const handleSaveDetail = async () => {
+    if (!showDetail) return;
     try {
-      const res = await fetch("/api/activities", {
+      await fetch("/api/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          type: "task", content: newTask.content,
-          dueDate: newTask.dueDate ? new Date(newTask.dueDate).toISOString() : null,
-          entityType: "lead", entityId: showDetail.id,
+          entityType: "lead",
+          entityId: showDetail.id,
+          fields: {
+            companyName: editDetail.companyName || null,
+            phone: editDetail.phone || null,
+          },
+        }),
+      });
+      const res = await fetch(`/api/leads/${showDetail.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyName: editDetail.companyName || null,
+          phone: editDetail.phone || null,
+          email: editDetail.email || null,
         }),
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Ошибка создания задачи");
+        throw new Error(err.error || "Ошибка обновления");
       }
-      setNewTask({ content: "", dueDate: "" });
-      fetchActivities("lead", showDetail.id);
+      const updated = await res.json();
+      setShowDetail({ ...showDetail, ...updated });
+      fetchLeads();
+      alert("Изменения сохранены");
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Ошибка создания задачи");
+      alert(e instanceof Error ? e.message : "Ошибка сохранения");
     }
   };
 
@@ -218,7 +290,7 @@ export default function LeadsPage() {
     setForm({
       name: lead.name, email: lead.email || "", phone: lead.phone || "",
       companyName: lead.companyName || "", source: lead.source,
-      notes: lead.notes || "", budget: lead.budget?.toString() || "",
+      notes: lead.notes || "", budget: lead.budget?.toString() || "", website: "",
     });
   };
 
@@ -227,9 +299,14 @@ export default function LeadsPage() {
 
   return (
     <div className="container">
+      {errorDialog && <ErrorDialog message={errorDialog} onClose={() => setErrorDialog(null)} />}
+
       <div className="page-header">
         <h1>Лиды</h1>
-        <button className="btn btn-primary" onClick={() => setShowForm(true)}>+ Новый лид</button>
+        <button className="btn btn-primary" onClick={() => {
+          setShowForm(true);
+          setForm({ name: "", email: "", phone: "", companyName: "", source: "site", notes: "", budget: "", website: "" });
+        }}>+ Новый лид</button>
       </div>
 
       <div className="search-bar">
@@ -307,11 +384,15 @@ export default function LeadsPage() {
                 <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
               <div className="form-group">
-                <label>Телефон</label>
+                <label>Телефон *</label>
                 <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
               </div>
             </div>
             <div className="form-row">
+              <div className="form-group">
+                <label>Сайт *</label>
+                <input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} placeholder="https://..." />
+              </div>
               <div className="form-group">
                 <label>Источник</label>
                 <select value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
@@ -322,6 +403,8 @@ export default function LeadsPage() {
                   <option value="manual">Вручную</option>
                 </select>
               </div>
+            </div>
+            <div className="form-row">
               <div className="form-group">
                 <label>Бюджет</label>
                 <input type="number" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} />
@@ -348,18 +431,40 @@ export default function LeadsPage() {
           <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 700 }}>
             <h2>{showDetail.name}</h2>
             <div className="detail-grid">
-              <div className="detail-item"><label>Компания</label><span>{showDetail.companyName || "—"}</span></div>
-              <div className="detail-item"><label>Источник</label><span className={`badge badge-${showDetail.source}`}>{showDetail.source}</span></div>
-              <div className="detail-item"><label>Email</label><span>{showDetail.email || "—"}</span></div>
-              <div className="detail-item"><label>Телефон</label><span>{showDetail.phone || "—"}</span></div>
-              <div className="detail-item"><label>Статус</label><span className={`badge badge-${showDetail.status}`}>{showDetail.status}</span></div>
-              <div className="detail-item"><label>Бюджет</label><span>{formatMoney(showDetail.budget)}</span></div>
+              <div className="detail-item">
+                <label>Компания</label>
+                <input value={editDetail.companyName} onChange={(e) => setEditDetail({ ...editDetail, companyName: e.target.value })} />
+              </div>
+              <div className="detail-item">
+                <label>Источник</label>
+                <span className={`badge badge-${showDetail.source}`}>{showDetail.source}</span>
+              </div>
+              <div className="detail-item">
+                <label>Email</label>
+                <input value={editDetail.email} onChange={(e) => setEditDetail({ ...editDetail, email: e.target.value })} />
+              </div>
+              <div className="detail-item">
+                <label>Телефон</label>
+                <input value={editDetail.phone} onChange={(e) => setEditDetail({ ...editDetail, phone: e.target.value })} />
+              </div>
+              <div className="detail-item">
+                <label>Статус</label>
+                <span className={`badge badge-${showDetail.status}`}>{showDetail.status}</span>
+              </div>
+              <div className="detail-item">
+                <label>Бюджет</label>
+                <span>{formatMoney(showDetail.budget)}</span>
+              </div>
             </div>
+            <div className="form-actions" style={{ marginTop: 12 }}>
+              <button className="btn btn-primary" onClick={handleSaveDetail}>Сохранить изменения</button>
+            </div>
+
             {showDetail.notes && <p style={{ marginTop: 12, fontSize: 14, color: "#666" }}>{showDetail.notes}</p>}
 
             {showDetail.account && (
               <p style={{ marginTop: 8, fontSize: 13 }}>
-                Связанная компания: <a href={`/accounts`} className="link">{showDetail.account.name}</a>
+                Связанная компания: <span className="link">{showDetail.account.name}</span>
               </p>
             )}
             {showDetail.contact && (
@@ -385,34 +490,36 @@ export default function LeadsPage() {
             <div style={{ marginBottom: 12 }}>
               <div className="form-group">
                 <label>Добавить заметку</label>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <input value={newNote} onChange={(e) => setNewNote(e.target.value)} placeholder="Текст заметки..." />
-                  <button className="btn btn-primary btn-sm" onClick={addNote}>+</button>
-                </div>
+                <input value={newNote} onChange={(e) => setNewNote(e.target.value)} placeholder="Текст заметки..." />
               </div>
               <div className="form-group">
                 <label>Добавить задачу</label>
                 <div style={{ display: "flex", gap: 8 }}>
-                  <input value={newTask.content} onChange={(e) => setNewTask({ ...newTask, content: e.target.value })} placeholder="Описание задачи..." />
-                  <input type="date" value={newTask.dueDate} onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })} />
-                  <button className="btn btn-primary btn-sm" onClick={addTask}>+</button>
+                  <input style={{ flex: 2 }} value={newTask.content} onChange={(e) => setNewTask({ ...newTask, content: e.target.value })} placeholder="Описание задачи..." />
+                  <input type="date" style={{ flex: 1 }} value={newTask.dueDate} onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })} />
                 </div>
               </div>
+              <button className="btn btn-primary" onClick={handleSaveActivities}>Сохранить</button>
             </div>
-            {activities.map((a) => (
-              <div key={a.id} className={`activity-item ${a.type === "task" && !a.done && a.dueDate && new Date(a.dueDate) < new Date() ? "task-overdue" : ""}`}>
-                <div className="activity-type">{a.type === "note" ? "Заметка" : "Задача"}</div>
-                <div className="activity-content">{a.content}</div>
-                <div className="activity-meta">
-                  {a.dueDate && `Срок: ${new Date(a.dueDate).toLocaleDateString("ru-RU")} | `}
-                  {a.type === "task" && (
-                    <span style={{ cursor: "pointer" }} onClick={() => toggleDone(a)}>
-                      {a.done ? "✓ Выполнено" : "○ В работе"}
-                    </span>
-                  )}
-                </div>
+
+            {activities.length > 0 && (
+              <div style={{ marginTop: 12 }}>
+                {activities.map((a) => (
+                  <div key={a.id} className={`activity-item ${a.type === "task" && !a.done && a.dueDate && new Date(a.dueDate) < new Date() ? "task-overdue" : ""}`}>
+                    <div className="activity-type">{a.type === "note" ? "Заметка" : "Задача"}</div>
+                    <div className="activity-content">{a.content}</div>
+                    <div className="activity-meta">
+                      {a.dueDate && `Срок: ${new Date(a.dueDate).toLocaleDateString("ru-RU")} | `}
+                      {a.type === "task" && (
+                        <span style={{ cursor: "pointer" }} onClick={() => toggleDone(a)}>
+                          {a.done ? "✓ Выполнено" : "○ В работе"}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
         </div>
       )}
