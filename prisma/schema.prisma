@@ -101,12 +101,11 @@ model Opportunity {
 
   accountId String
   stageId   String
-  contactId String?
   status    String    @default("open")
 
-  account Account  @relation(fields: [accountId], references: [id])
-  stage   Stage    @relation(fields: [stageId], references: [id])
-  contact Contact? @relation(fields: [contactId], references: [id])
+  account  Account   @relation(fields: [accountId], references: [id])
+  stage    Stage     @relation(fields: [stageId], references: [id])
+  contacts Contact[]
 
   leads Lead[]
 }

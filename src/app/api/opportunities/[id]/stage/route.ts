@@ -55,7 +55,7 @@ export async function PATCH(
     const updated = await prisma.opportunity.update({
       where: { id },
       data: { stageId: targetStage.id },
-      include: { account: true, stage: true },
+      include: { account: true, stage: true, contacts: true },
     });
 
     return NextResponse.json(updated);

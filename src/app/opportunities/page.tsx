@@ -6,11 +6,12 @@ interface Opportunity {
   id: string; name: string; amount: number | null; closeDate: string | null; accountId: string;
   account: { id: string; name: string; phone: string | null; website: string | null };
   stage: { id: string; name: string; order: number };
-  contact: { id: string; firstName: string; lastName: string } | null;
+  contacts: { id: string; firstName: string; lastName: string }[];
 }
 
 interface Stage { id: string; name: string; order: number; }
 interface Account { id: string; name: string; }
+interface ContactItem { id: string; firstName: string; lastName: string; }
 interface Activity { id: string; type: string; content: string; dueDate: string | null; done: boolean; }
 
 function ErrorDialog({ message, onClose }: { message: string; onClose: () => void }) {
@@ -41,6 +42,8 @@ export default function OpportunitiesPage() {
   const [activities, setActivities] = useState<Activity[]>([]);
   const [newNote, setNewNote] = useState("");
   const [newTask, setNewTask] = useState({ content: "", dueDate: "" });
+  const [contactsList, setContactsList] = useState<ContactItem[]>([]);
+  const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
 
   const fetchOpportunities = useCallback(async () => {
     try {
@@ -78,6 +81,17 @@ export default function OpportunitiesPage() {
     }
   };
 
+  const fetchContactsList = async () => {
+    try {
+      const res = await fetch("/api/contacts");
+      if (!res.ok) throw new Error("Failed to fetch contacts");
+      const data = await res.json();
+      setContactsList(data.map((c: any) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName })));
+    } catch (e) {
+      console.error("Failed to fetch contacts:", e);
+    }
+  };
+
   useEffect(() => { fetchOpportunities(); fetchStages(); }, [fetchOpportunities]);
 
   const fetchActivities = async (entityType: string, entityId: string) => {
@@ -101,8 +115,10 @@ export default function OpportunitiesPage() {
     setShowForm(true);
     setUseCustomCompany(false);
     setForm({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "", status: "open" });
+    setSelectedContactIds([]);
     fetchAccountsList();
     fetchStagesDirect();
+    fetchContactsList();
   };
 
   const openEdit = (o: Opportunity) => {
@@ -117,8 +133,10 @@ export default function OpportunitiesPage() {
       customCompany: "",
       status: "open",
     });
+    setSelectedContactIds(o.contacts.map((c) => c.id));
     fetchAccountsList();
     fetchStagesDirect();
+    fetchContactsList();
   };
 
   const fetchStagesDirect = async () => {
@@ -179,6 +197,7 @@ export default function OpportunitiesPage() {
           closeDate: form.closeDate ? new Date(form.closeDate).toISOString() : null,
           accountId,
           stageId: form.stageId,
+          contactIds: selectedContactIds,
         }),
       });
       if (!res.ok) {
@@ -213,6 +232,7 @@ export default function OpportunitiesPage() {
           closeDate: form.closeDate ? new Date(form.closeDate).toISOString() : null,
           accountId: form.accountId,
           stageId: form.stageId,
+          contactIds: selectedContactIds,
         }),
       });
       if (!res.ok) {
@@ -464,6 +484,29 @@ export default function OpportunitiesPage() {
                 </select>
               </div>
             </div>
+            <div className="form-group">
+              <label>Контакты</label>
+              <div style={{ maxHeight: 150, overflowY: "auto", border: "1px solid #ddd", borderRadius: 4, padding: 8 }}>
+                {contactsList.length === 0 && <span style={{ color: "#999", fontSize: 13 }}>Нет контактов</span>}
+                {contactsList.map((c) => (
+                  <label key={c.id} style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4, fontSize: 13, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedContactIds.includes(c.id)}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedContactIds([...selectedContactIds, c.id]);
+                        } else {
+                          setSelectedContactIds(selectedContactIds.filter((id) => id !== c.id));
+                        }
+                      }}
+                      style={{ width: "auto" }}
+                    />
+                    {c.firstName} {c.lastName}
+                  </label>
+                ))}
+              </div>
+            </div>
             <div className="form-actions">
               <button className="btn btn-primary" onClick={editingOpp ? handleUpdate : handleCreate}>
                 {editingOpp ? "Сохранить" : "Создать"}
@@ -484,6 +527,7 @@ export default function OpportunitiesPage() {
               <div className="detail-item"><label>Статус</label><span className={`badge badge-${showDetail.stage.name}`}>{["closed_won", "closed_lost"].includes(showDetail.stage.name) ? (showDetail.stage.name === "closed_won" ? "Закрыта (Победа)" : "Закрыта (Проигрыш)") : "Открыта"}</span></div>
               <div className="detail-item"><label>Стадия</label><span className={`badge badge-${showDetail.stage.name}`}>{showDetail.stage.name}</span></div>
               <div className="detail-item"><label>Закрытие</label><span>{showDetail.closeDate ? new Date(showDetail.closeDate).toLocaleDateString("ru-RU") : "—"}</span></div>
+              <div className="detail-item"><label>Контакты</label><span>{showDetail.contacts.length > 0 ? showDetail.contacts.map((c) => `${c.firstName} ${c.lastName}`).join(", ") : "—"}</span></div>
             </div>
 
             {!["closed_won", "closed_lost"].includes(showDetail.stage.name) && (

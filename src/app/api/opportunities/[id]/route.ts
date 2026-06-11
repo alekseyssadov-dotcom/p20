@@ -14,6 +14,7 @@ export async function GET(
       include: {
         account: true,
         stage: true,
+        contacts: true,
       },
     });
 
@@ -38,9 +39,18 @@ export async function PATCH(
     const existing = await prisma.opportunity.findUnique({ where: { id } });
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
+    const { contactIds, ...data } = parsed;
+
+    const updateData: any = { ...data };
+    if (contactIds !== undefined) {
+      updateData.contacts = {
+        set: contactIds.map((cid: string) => ({ id: cid })),
+      };
+    }
+
     const opportunity = await prisma.opportunity.update({
       where: { id },
-      data: parsed,
+      data: updateData,
     });
 
     return NextResponse.json(opportunity);

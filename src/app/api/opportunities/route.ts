@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     const opportunities = await prisma.opportunity.findMany({
       where,
       orderBy: { createdAt: "desc" },
-      include: { account: true, stage: true, contact: true },
+      include: { account: true, stage: true, contacts: true },
     });
 
     return NextResponse.json(opportunities);
@@ -43,7 +43,16 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const parsed = opportunitySchema.parse(body);
 
-    const opportunity = await prisma.opportunity.create({ data: parsed });
+    const { contactIds, ...data } = parsed;
+
+    const opportunity = await prisma.opportunity.create({
+      data: {
+        ...data,
+        ...(contactIds && contactIds.length > 0
+          ? { contacts: { connect: contactIds.map((id: string) => ({ id })) } }
+          : {}),
+      },
+    });
 
     return NextResponse.json(opportunity, { status: 201 });
   } catch (e) {

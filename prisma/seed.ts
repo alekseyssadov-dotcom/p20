@@ -144,7 +144,7 @@ async function main() {
       closeDate: new Date("2027-03-01"),
       accountId: alpha.id,
       stageId: prospecting.id,
-      contactId: ivan.id,
+      contacts: { connect: [{ id: ivan.id }] },
     },
   });
 
@@ -155,7 +155,7 @@ async function main() {
       closeDate: new Date("2027-04-15"),
       accountId: beta.id,
       stageId: qualification.id,
-      contactId: maria.id,
+      contacts: { connect: [{ id: maria.id }] },
     },
   });
 
@@ -166,7 +166,7 @@ async function main() {
       closeDate: new Date("2026-11-20"),
       accountId: gamma.id,
       stageId: proposal.id,
-      contactId: alexey.id,
+      contacts: { connect: [{ id: alexey.id }] },
     },
   });
 
@@ -177,7 +177,7 @@ async function main() {
       closeDate: new Date("2027-01-10"),
       accountId: beta.id,
       stageId: negotiation.id,
-      contactId: dmitry.id,
+      contacts: { connect: [{ id: dmitry.id }] },
     },
   });
 
@@ -188,7 +188,7 @@ async function main() {
       closeDate: new Date("2025-12-15"),
       accountId: alpha.id,
       stageId: closedWon.id,
-      contactId: ivan.id,
+      contacts: { connect: [{ id: ivan.id }] },
     },
   });
 
@@ -199,7 +199,7 @@ async function main() {
       closeDate: new Date("2026-03-01"),
       accountId: delta.id,
       stageId: closedLost.id,
-      contactId: elena.id,
+      contacts: { connect: [{ id: elena.id }] },
     },
   });
 
