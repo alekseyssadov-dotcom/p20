@@ -21,6 +21,7 @@ export async function POST(req: NextRequest) {
 
       await prisma.account.update({ where: { id: entityId }, data: updateData });
 
+      // Sync to related leads
       const relatedLeads = await prisma.lead.findMany({
         where: { accountId: entityId },
       });
@@ -29,6 +30,14 @@ export async function POST(req: NextRequest) {
         if (fields.name !== undefined) leadUpdate.companyName = fields.name;
         if (fields.phone !== undefined) leadUpdate.phone = fields.phone;
         await prisma.lead.update({ where: { id: lead.id }, data: leadUpdate });
+      }
+
+      // Sync to related opportunities
+      const relatedOpportunities = await prisma.opportunity.findMany({
+        where: { accountId: entityId },
+      });
+      for (const opp of relatedOpportunities) {
+        // Opportunities don't have name/phone fields, but we keep structure for future
       }
     } else if (entityType === "lead") {
       const lead = await prisma.lead.findUnique({ where: { id: entityId } });
@@ -47,6 +56,41 @@ export async function POST(req: NextRequest) {
         if (fields.phone !== undefined) accUpdate.phone = fields.phone;
         if (Object.keys(accUpdate).length > 0) {
           await prisma.account.update({ where: { id: lead.accountId }, data: accUpdate });
+        }
+      }
+    } else if (entityType === "opportunity") {
+      const opportunity = await prisma.opportunity.findUnique({
+        where: { id: entityId },
+        include: { account: true },
+      });
+      if (!opportunity) return NextResponse.json({ error: "Opportunity not found" }, { status: 404 });
+
+      const updateData: Record<string, unknown> = {};
+      if (fields.name !== undefined) updateData.name = fields.name;
+      if (fields.phone !== undefined && opportunity.account) updateData.account = { update: { phone: fields.phone } };
+      if (fields.website !== undefined && opportunity.account) updateData.account = { update: { website: fields.website } };
+
+      await prisma.opportunity.update({ where: { id: entityId }, data: updateData });
+
+      // Sync to related account
+      if (opportunity.account) {
+        const accUpdate: Record<string, unknown> = {};
+        if (fields.name !== undefined) accUpdate.name = fields.name;
+        if (fields.phone !== undefined) accUpdate.phone = fields.phone;
+        if (fields.website !== undefined) accUpdate.website = fields.website;
+        if (Object.keys(accUpdate).length > 0) {
+          await prisma.account.update({ where: { id: opportunity.accountId }, data: accUpdate });
+        }
+
+        // Sync to related leads
+        const relatedLeads = await prisma.lead.findMany({
+          where: { accountId: opportunity.accountId },
+        });
+        for (const lead of relatedLeads) {
+          const leadUpdate: Record<string, unknown> = {};
+          if (fields.name !== undefined) leadUpdate.companyName = fields.name;
+          if (fields.phone !== undefined) leadUpdate.phone = fields.phone;
+          await prisma.lead.update({ where: { id: lead.id }, data: leadUpdate });
         }
       }
     }

@@ -24,9 +24,13 @@ export async function GET(req: NextRequest) {
     if (status) where.status = status;
 
     const leads = await prisma.lead.findMany({
-      where: where as never,
+      where: where as any,
       orderBy: { createdAt: "desc" },
-      include: { account: true, contact: true, opportunity: true },
+      include: {
+        account: { select: { id: true, name: true } },
+        contact: { select: { id: true, firstName: true, lastName: true } },
+        opportunity: { select: { id: true, name: true } },
+      },
     });
 
     return NextResponse.json(leads);

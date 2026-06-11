@@ -8,8 +8,9 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const search = url.searchParams.get("search") || "";
     const stage = url.searchParams.get("stage") || "";
+    const status = url.searchParams.get("status") || "";
 
-    const where: Record<string, unknown> = {};
+    const where: any = {};
 
     if (search) {
       where.OR = [
@@ -17,12 +18,17 @@ export async function GET(req: NextRequest) {
       ];
     }
 
-    if (stage) where.stage = { name: stage };
+    if (stage) {
+      where.stage = {
+        name: stage
+      };
+    }
+    if (status) where.status = status;
 
     const opportunities = await prisma.opportunity.findMany({
-      where: where as never,
+      where,
       orderBy: { createdAt: "desc" },
-      include: { account: true, stage: true },
+      include: { account: true, stage: true, contact: true },
     });
 
     return NextResponse.json(opportunities);

@@ -31,11 +31,12 @@ export default function OpportunitiesPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [search, setSearch] = useState("");
   const [stageFilter, setStageFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [showDetail, setShowDetail] = useState<Opportunity | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editingOpp, setEditingOpp] = useState<Opportunity | null>(null);
   const [errorDialog, setErrorDialog] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "" });
+  const [form, setForm] = useState({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "", status: "open" });
   const [useCustomCompany, setUseCustomCompany] = useState(false);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [newNote, setNewNote] = useState("");
@@ -46,13 +47,14 @@ export default function OpportunitiesPage() {
       const params = new URLSearchParams();
       if (search) params.set("search", search);
       if (stageFilter) params.set("stage", stageFilter);
+      if (statusFilter) params.set("status", statusFilter);
       const res = await fetch(`/api/opportunities?${params}`);
       if (!res.ok) throw new Error("Failed to fetch opportunities");
       setOpportunities(await res.json());
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка загрузки сделок");
     }
-  }, [search, stageFilter]);
+  }, [search, stageFilter, statusFilter]);
 
   const fetchStages = async () => {
     try {
@@ -98,7 +100,7 @@ export default function OpportunitiesPage() {
   const openCreate = () => {
     setShowForm(true);
     setUseCustomCompany(false);
-    setForm({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "" });
+    setForm({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "", status: "open" });
     fetchAccountsList();
     fetchStagesDirect();
   };
@@ -113,6 +115,7 @@ export default function OpportunitiesPage() {
       accountId: o.accountId,
       stageId: o.stage.id,
       customCompany: "",
+      status: "open",
     });
     fetchAccountsList();
     fetchStagesDirect();
@@ -183,7 +186,7 @@ export default function OpportunitiesPage() {
         throw new Error(err.error || "Ошибка создания");
       }
       setShowForm(false);
-      setForm({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "" });
+      setForm({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "", status: "open" });
       fetchOpportunities();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка создания сделки");
@@ -333,6 +336,11 @@ export default function OpportunitiesPage() {
         <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)}>
           <option value="">Все стадии</option>
           {stageOrder.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <option value="">Все статусы</option>
+          <option value="open">Открыта</option>
+          <option value="closed">Закрыта</option>
         </select>
       </div>
 

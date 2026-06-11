@@ -396,25 +396,6 @@ export default function ContactsPage() {
               <button className="btn btn-primary" onClick={handleSaveDetail}>Сохранить изменения</button>
             </div>
 
-            <h3 style={{ marginTop: 24, marginBottom: 12 }}>Активности</h3>
-            <div style={{ marginBottom: 12 }}>
-              <div className="form-group"><label>Добавить заметку</label><div style={{ display: "flex", gap: 8 }}><input value={newNote} onChange={(e) => setNewNote(e.target.value)} placeholder="Текст..." /><button className="btn btn-primary btn-sm" onClick={addNote}>+</button></div></div>
-              <div className="form-group"><label>Добавить задачу</label><div style={{ display: "flex", gap: 8 }}><input value={newTask.content} onChange={(e) => setNewTask({ ...newTask, content: e.target.value })} placeholder="Описание..." /><input type="date" value={newTask.dueDate} onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })} /><button className="btn btn-primary btn-sm" onClick={addTask}>+</button></div></div>
-            </div>
-            {activities.map((a) => (
-              <div key={a.id} className={`activity-item ${a.type === "task" && !a.done && a.dueDate && new Date(a.dueDate) < new Date() ? "task-overdue" : ""}`}>
-                <div className="activity-type">{a.type === "note" ? "Заметка" : "Задача"}</div>
-                <div className="activity-content">{a.content}</div>
-                <div className="activity-meta">
-                  {a.dueDate && `Срок: ${new Date(a.dueDate).toLocaleDateString("ru-RU")} | `}
-                  {a.type === "task" && (
-                    <span style={{ cursor: "pointer" }} onClick={() => toggleDone(a)}>
-                      {a.done ? "✓ Выполнено" : "○ В работе"}
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
           </div>
         </div>
       )}
