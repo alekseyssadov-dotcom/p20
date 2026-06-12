@@ -53,11 +53,23 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const parsed = opportunitySchema.parse(body);
 
-    const { contactIds, ...data } = parsed;
+    const { contactIds, contactFirstName, contactLastName, ...data } = parsed;
 
-    // If no explicit contactIds, auto-connect all contacts from the account
-    let finalContactIds = contactIds;
-    if (!finalContactIds || finalContactIds.length === 0) {
+    // If contactFirstName and contactLastName are provided, create a new contact
+    let finalContactIds = contactIds || [];
+    if (contactFirstName && contactLastName) {
+      const newContact = await prisma.contact.create({
+        data: {
+          firstName: contactFirstName,
+          lastName: contactLastName,
+          accountId: data.accountId,
+        },
+      });
+      finalContactIds = [newContact.id];
+    }
+
+    // If no contactIds and no new contact created, auto-connect all contacts from the account
+    if (finalContactIds.length === 0) {
       const accountContacts = await prisma.contact.findMany({
         where: { accountId: data.accountId },
         select: { id: true },

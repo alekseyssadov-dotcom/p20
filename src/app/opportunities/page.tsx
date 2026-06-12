@@ -3,7 +3,13 @@
 import { useState, useEffect, useCallback } from "react";
 
 interface Opportunity {
-  id: string; name: string; amount: number | null; closeDate: string | null; accountId: string;
+  id: string;
+  name: string;
+  amount: number | null;
+  closeDate: string | null;
+  lostReason: string | null;
+  contractData: string | null;
+  accountId: string;
   account: { id: string; name: string; phone: string | null; website: string | null };
   stage: { id: string; name: string; order: number };
   contacts: { id: string; firstName: string; lastName: string }[];
@@ -11,13 +17,31 @@ interface Opportunity {
 
 interface Stage { id: string; name: string; order: number; }
 interface Account { id: string; name: string; }
-interface Activity { id: string; type: string; content: string; dueDate: string | null; done: boolean; }
+interface Activity { id: string; type: string; content: string; dueDate: string | null; done: boolean; createdAt: string; }
+
+const STAGE_LABELS: Record<string, string> = {
+  prospecting: "Поиск",
+  qualification: "Квалификация",
+  proposal: "Предложение",
+  negotiation: "Переговоры",
+  closed_won: "Победа",
+  closed_lost: "Проигрыш",
+};
+
+const STAGE_COLORS: Record<string, string> = {
+  prospecting: "#e3f2fd",
+  qualification: "#fff3e0",
+  proposal: "#f3e5f5",
+  negotiation: "#fff8e1",
+  closed_won: "#e8f5e9",
+  closed_lost: "#fce4ec",
+};
 
 function ErrorDialog({ message, onClose }: { message: string; onClose: () => void }) {
   return (
     <div className="error-dialog-overlay" onClick={onClose}>
       <div className="error-dialog" onClick={(e) => e.stopPropagation()}>
-        <h3>Ошибка заполнения</h3>
+        <h3>Ошибка</h3>
         <p>{message}</p>
         <button className="btn btn-primary" onClick={onClose}>OK</button>
       </div>
@@ -29,14 +53,10 @@ export default function OpportunitiesPage() {
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [stages, setStages] = useState<Stage[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [search, setSearch] = useState("");
-  const [stageFilter, setStageFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
   const [showDetail, setShowDetail] = useState<Opportunity | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [editingOpp, setEditingOpp] = useState<Opportunity | null>(null);
   const [errorDialog, setErrorDialog] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "", status: "open" });
+  const [form, setForm] = useState({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "", contactFirstName: "", contactLastName: "" });
   const [useCustomCompany, setUseCustomCompany] = useState(false);
   const [activities, setActivities] = useState<Activity[]>([]);
   const [newNote, setNewNote] = useState("");
@@ -48,55 +68,55 @@ export default function OpportunitiesPage() {
   const [detailSaving, setDetailSaving] = useState(false);
   const [detailSaved, setDetailSaved] = useState(false);
 
+  // Lost reason dialog
+  const [lostReasonDialog, setLostReasonDialog] = useState<{ oppId: string; fromDetail: boolean } | null>(null);
+  const [lostReasonText, setLostReasonText] = useState("");
+
+  // Win dialog
+  const [wonDialog, setWonDialog] = useState<{ oppId: string; fromDetail: boolean } | null>(null);
+  const [wonContractAmount, setWonContractAmount] = useState("");
+  const [wonContractData, setWonContractData] = useState("");
+
   const fetchOpportunities = useCallback(async () => {
     try {
-      const params = new URLSearchParams();
-      if (search) params.set("search", search);
-      if (stageFilter) params.set("stage", stageFilter);
-      if (statusFilter) params.set("status", statusFilter);
-      const res = await fetch(`/api/opportunities?${params}`);
-      if (!res.ok) throw new Error("Failed to fetch opportunities");
+      const res = await fetch("/api/opportunities");
+      if (!res.ok) throw new Error("Failed to fetch");
       setOpportunities(await res.json());
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Ошибка загрузки сделок");
+      console.error(e);
     }
-  }, [search, stageFilter, statusFilter]);
+  }, []);
 
-  const fetchStages = async () => {
+  const fetchStages = useCallback(async () => {
     try {
-      const res = await fetch("/api/opportunities");
-      const all = await res.json();
-      const stageMap = new Map<string, Stage>();
-      all.forEach((o: Opportunity) => { if (!stageMap.has(o.stage.id)) stageMap.set(o.stage.id, o.stage); });
-      setStages(Array.from(stageMap.values()).sort((a, b) => a.order - b.order));
+      const res = await fetch("/api/stages");
+      if (!res.ok) throw new Error("Failed to fetch stages");
+      setStages(await res.json());
     } catch (e) {
-      console.error("Failed to fetch stages:", e);
+      console.error(e);
     }
-  };
+  }, []);
 
-  const fetchAccountsList = async () => {
+  const fetchAccounts = async () => {
     try {
       const res = await fetch("/api/accounts");
       if (!res.ok) throw new Error("Failed to fetch accounts");
       setAccounts(await res.json());
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Ошибка загрузки компаний");
+      console.error(e);
     }
   };
 
-  const fetchStagesDirect = async () => {
+  const fetchActivities = async (entityId: string) => {
     try {
-      const res = await fetch("/api/opportunities");
-      const all = await res.json();
-      const stageMap = new Map<string, Stage>();
-      all.forEach((o: Opportunity) => { if (!stageMap.has(o.stage.id)) stageMap.set(o.stage.id, o.stage); });
-      setStages(Array.from(stageMap.values()).sort((a, b) => a.order - b.order));
+      const res = await fetch(`/api/activities?entityType=opportunity&entityId=${entityId}`);
+      if (!res.ok) throw new Error("Failed to fetch activities");
+      setActivities(await res.json());
     } catch (e) {
-      console.error("Failed to fetch stages:", e);
+      console.error(e);
     }
   };
 
-  // Fetch contacts for a specific account (auto-synced from Contacts tab)
   const fetchAccountContacts = async (accountId: string) => {
     try {
       const res = await fetch(`/api/contacts?accountId=${accountId}`);
@@ -104,23 +124,17 @@ export default function OpportunitiesPage() {
       const data = await res.json();
       setDetailContacts(data.map((c: any) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName })));
     } catch (e) {
-      console.error("Failed to fetch contacts:", e);
+      console.error(e);
       setDetailContacts([]);
     }
   };
 
-  useEffect(() => { fetchOpportunities(); fetchStages(); }, [fetchOpportunities]);
+  useEffect(() => {
+    fetchOpportunities();
+    fetchStages();
+  }, [fetchOpportunities, fetchStages]);
 
-  const fetchActivities = async (entityType: string, entityId: string) => {
-    try {
-      const res = await fetch(`/api/activities?entityType=${entityType}&entityId=${entityId}`);
-      if (!res.ok) throw new Error("Failed to fetch activities");
-      setActivities(await res.json());
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Ошибка загрузки активностей");
-    }
-  };
-
+  // Open detail card
   const openDetail = async (o: Opportunity) => {
     setShowDetail(o);
     setDetailForm({
@@ -133,42 +147,28 @@ export default function OpportunitiesPage() {
     setNewNote("");
     setNewTask({ content: "", dueDate: "" });
     setDetailSaved(false);
-    fetchActivities("opportunity", o.id);
-    fetchAccountsList();
-    fetchStagesDirect();
-    // Auto-load contacts from this deal's account
+    fetchActivities(o.id);
+    fetchAccounts();
     fetchAccountContacts(o.accountId);
   };
 
+  // Close detail and refresh
+  const closeDetail = () => {
+    setShowDetail(null);
+    fetchOpportunities();
+  };
+
+  // Quick create deal
   const openCreate = () => {
     setShowForm(true);
     setUseCustomCompany(false);
-    setForm({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "", status: "open" });
-    fetchAccountsList();
-    fetchStagesDirect();
-  };
-
-  const openEdit = (o: Opportunity) => {
-    setEditingOpp(o);
-    setUseCustomCompany(false);
-    setForm({
-      name: o.name,
-      amount: o.amount?.toString() || "",
-      closeDate: o.closeDate ? o.closeDate.slice(0, 10) : "",
-      accountId: o.accountId,
-      stageId: o.stage.id,
-      customCompany: "",
-      status: "open",
-    });
-    fetchAccountsList();
-    fetchStagesDirect();
+    setForm({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "", contactFirstName: "", contactLastName: "" });
+    fetchAccounts();
   };
 
   const handleCreate = async () => {
     const missing: string[] = [];
     if (!form.name.trim()) missing.push("Название");
-    if (!form.amount.trim()) missing.push("Сумма");
-    if (!form.closeDate) missing.push("Дата закрытия");
     if (!form.stageId) missing.push("Стадия");
 
     let accountId = form.accountId;
@@ -179,7 +179,7 @@ export default function OpportunitiesPage() {
     }
 
     if (missing.length > 0) {
-      setErrorDialog("Не заполнены обязательные поля: " + missing.join(", "));
+      setErrorDialog("Не заполнены: " + missing.join(", "));
       return;
     }
 
@@ -190,10 +190,7 @@ export default function OpportunitiesPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name: form.customCompany, website: "", phone: "" }),
         });
-        if (!accRes.ok) {
-          const err = await accRes.json();
-          throw new Error(err.error || "Ошибка создания компании");
-        }
+        if (!accRes.ok) throw new Error("Ошибка создания компании");
         const acc = await accRes.json();
         accountId = acc.id;
       }
@@ -207,6 +204,8 @@ export default function OpportunitiesPage() {
           closeDate: form.closeDate ? new Date(form.closeDate).toISOString() : null,
           accountId,
           stageId: form.stageId,
+          contactFirstName: form.contactFirstName || null,
+          contactLastName: form.contactLastName || null,
         }),
       });
       if (!res.ok) {
@@ -214,82 +213,97 @@ export default function OpportunitiesPage() {
         throw new Error(err.error || "Ошибка создания");
       }
       setShowForm(false);
-      setForm({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "", status: "open" });
       fetchOpportunities();
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Ошибка создания сделки");
+      setErrorDialog(e instanceof Error ? e.message : "Ошибка создания сделки");
     }
   };
 
-  const handleUpdate = async () => {
-    if (!editingOpp) return;
-    const missing: string[] = [];
-    if (!form.name.trim()) missing.push("Название");
-    if (!form.accountId) missing.push("Компания");
-    if (!form.stageId) missing.push("Стадия");
-    if (missing.length > 0) {
-      setErrorDialog("Не заполнены обязательные поля: " + missing.join(", "));
-      return;
-    }
+  // Stage change handler
+  const changeStage = async (id: string, stageName: string, options?: { lostReason?: string; contractAmount?: number; contractData?: string }) => {
     try {
-      const res = await fetch(`/api/opportunities/${editingOpp.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: form.name,
-          amount: form.amount ? Number(form.amount) : null,
-          closeDate: form.closeDate ? new Date(form.closeDate).toISOString() : null,
-          accountId: form.accountId,
-          stageId: form.stageId,
-        }),
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Ошибка обновления");
-      }
-      setEditingOpp(null);
-      fetchOpportunities();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Ошибка обновления сделки");
-    }
-  };
+      const body: any = { stageName };
+      if (options?.lostReason) body.lostReason = options.lostReason;
+      if (options?.contractAmount !== undefined) body.contractAmount = options.contractAmount;
+      if (options?.contractData) body.contractData = options.contractData;
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Удалить сделку?")) return;
-    try {
-      const res = await fetch(`/api/opportunities/${id}`, { method: "DELETE" });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Ошибка удаления");
-      }
-      fetchOpportunities();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Ошибка удаления сделки");
-    }
-  };
-
-  const changeStage = async (id: string, stageName: string) => {
-    try {
       const res = await fetch(`/api/opportunities/${id}/stage`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stageName }),
+        body: JSON.stringify(body),
       });
       if (res.ok) {
-        fetchOpportunities();
+        const updated = await res.json();
+        // Refresh opportunities list
+        await fetchOpportunities();
+        // If detail is open for this deal, update it
         if (showDetail && showDetail.id === id) {
-          const updated = await res.json();
           setShowDetail(updated);
+          setDetailForm({
+            name: updated.name,
+            amount: updated.amount?.toString() || "",
+            closeDate: updated.closeDate ? updated.closeDate.slice(0, 10) : "",
+            accountId: updated.accountId,
+            stageId: updated.stage?.id || detailForm.stageId,
+          });
         }
+        return true;
       } else {
         const err = await res.json();
-        alert(err.error);
+        setErrorDialog(err.error || "Ошибка смены стадии");
+        return false;
       }
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Ошибка смены стадии");
+      setErrorDialog(e instanceof Error ? e.message : "Ошибка смены стадии");
+      return false;
     }
   };
 
+  // Request stage change (handles dialogs)
+  const requestStageChange = (oppId: string, targetStage: string) => {
+    if (targetStage === "closed_lost") {
+      setLostReasonDialog({ oppId, fromDetail: !!showDetail && showDetail.id === oppId });
+      setLostReasonText("");
+    } else if (targetStage === "closed_won") {
+      // Find the opportunity to pre-fill amount
+      const opp = opportunities.find((o) => o.id === oppId);
+      setWonContractAmount(opp?.amount?.toString() || "");
+      setWonContractData("");
+      setWonDialog({ oppId, fromDetail: !!showDetail && showDetail.id === oppId });
+    } else {
+      changeStage(oppId, targetStage);
+    }
+  };
+
+  // Confirm lost reason
+  const confirmLostReason = async () => {
+    if (!lostReasonDialog) return;
+    if (!lostReasonText.trim()) {
+      setErrorDialog("Укажите причину отказа");
+      return;
+    }
+    await changeStage(lostReasonDialog.oppId, "closed_lost", { lostReason: lostReasonText });
+    setLostReasonDialog(null);
+    setLostReasonText("");
+  };
+
+  // Confirm win
+  const confirmWon = async () => {
+    if (!wonDialog) return;
+    if (!wonContractAmount.trim() || Number(wonContractAmount) <= 0) {
+      setErrorDialog("Укажите сумму контракта");
+      return;
+    }
+    await changeStage(wonDialog.oppId, "closed_won", {
+      contractAmount: Number(wonContractAmount),
+      contractData: wonContractData,
+    });
+    setWonDialog(null);
+    setWonContractAmount("");
+    setWonContractData("");
+  };
+
+  // Add note
   const addNote = async () => {
     if (!showDetail || !newNote.trim()) return;
     try {
@@ -298,17 +312,15 @@ export default function OpportunitiesPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "note", content: newNote, entityType: "opportunity", entityId: showDetail.id }),
       });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Ошибка создания заметки");
-      }
+      if (!res.ok) throw new Error("Ошибка");
       setNewNote("");
-      fetchActivities("opportunity", showDetail.id);
+      fetchActivities(showDetail.id);
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Ошибка создания заметки");
+      setErrorDialog(e instanceof Error ? e.message : "Ошибка создания заметки");
     }
   };
 
+  // Add task
   const addTask = async () => {
     if (!showDetail || !newTask.content.trim()) return;
     try {
@@ -323,31 +335,15 @@ export default function OpportunitiesPage() {
           entityId: showDetail.id,
         }),
       });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Ошибка создания задачи");
-      }
+      if (!res.ok) throw new Error("Ошибка");
       setNewTask({ content: "", dueDate: "" });
-      fetchActivities("opportunity", showDetail.id);
+      fetchActivities(showDetail.id);
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Ошибка создания задачи");
+      setErrorDialog(e instanceof Error ? e.message : "Ошибка создания задачи");
     }
   };
 
-  const deleteActivity = async (activityId: string) => {
-    if (!showDetail) return;
-    try {
-      const res = await fetch(`/api/activities/${activityId}`, { method: "DELETE" });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Ошибка удаления");
-      }
-      fetchActivities("opportunity", showDetail.id);
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Ошибка удаления активности");
-    }
-  };
-
+  // Toggle task done
   const toggleDone = async (a: Activity) => {
     try {
       const res = await fetch(`/api/activities/${a.id}`, {
@@ -355,17 +351,26 @@ export default function OpportunitiesPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ done: !a.done }),
       });
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Ошибка обновления");
-      }
-      if (showDetail) fetchActivities("opportunity", showDetail.id);
+      if (!res.ok) throw new Error("Ошибка");
+      if (showDetail) fetchActivities(showDetail.id);
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Ошибка обновления задачи");
+      setErrorDialog(e instanceof Error ? e.message : "Ошибка обновления");
     }
   };
 
-  // Save all detail card changes (including new notes and tasks)
+  // Delete activity
+  const deleteActivity = async (activityId: string) => {
+    if (!showDetail) return;
+    try {
+      const res = await fetch(`/api/activities/${activityId}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Ошибка");
+      fetchActivities(showDetail.id);
+    } catch (e) {
+      setErrorDialog(e instanceof Error ? e.message : "Ошибка удаления");
+    }
+  };
+
+  // Save detail changes
   const saveDetailChanges = async () => {
     if (!showDetail) return;
     const missing: string[] = [];
@@ -373,12 +378,11 @@ export default function OpportunitiesPage() {
     if (!detailForm.accountId) missing.push("Компания");
     if (!detailForm.stageId) missing.push("Стадия");
     if (missing.length > 0) {
-      setErrorDialog("Не заполнены обязательные поля: " + missing.join(", "));
+      setErrorDialog("Не заполнены: " + missing.join(", "));
       return;
     }
     setDetailSaving(true);
     try {
-      // Save deal fields (include contactIds to maintain M2M links)
       const res = await fetch(`/api/opportunities/${showDetail.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -396,23 +400,17 @@ export default function OpportunitiesPage() {
         throw new Error(err.error || "Ошибка сохранения");
       }
 
-      // Save new note if entered
       if (newNote.trim()) {
-        const noteRes = await fetch("/api/activities", {
+        await fetch("/api/activities", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ type: "note", content: newNote, entityType: "opportunity", entityId: showDetail.id }),
         });
-        if (!noteRes.ok) {
-          const err = await noteRes.json();
-          throw new Error(err.error || "Ошибка создания заметки");
-        }
         setNewNote("");
       }
 
-      // Save new task if entered
       if (newTask.content.trim()) {
-        const taskRes = await fetch("/api/activities", {
+        await fetch("/api/activities", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -423,14 +421,9 @@ export default function OpportunitiesPage() {
             entityId: showDetail.id,
           }),
         });
-        if (!taskRes.ok) {
-          const err = await taskRes.json();
-          throw new Error(err.error || "Ошибка создания задачи");
-        }
         setNewTask({ content: "", dueDate: "" });
       }
 
-      // Refresh the detail with fresh data
       const freshRes = await fetch(`/api/opportunities/${showDetail.id}`);
       if (freshRes.ok) {
         const freshData = await freshRes.json();
@@ -442,157 +435,240 @@ export default function OpportunitiesPage() {
           accountId: freshData.accountId,
           stageId: freshData.stage?.id || detailForm.stageId,
         });
-        // Re-fetch contacts for the (possibly changed) account
         fetchAccountContacts(freshData.accountId);
       }
-      // Refresh activities list
-      fetchActivities("opportunity", showDetail.id);
+      fetchActivities(showDetail.id);
       fetchOpportunities();
       setDetailSaved(true);
       setTimeout(() => setDetailSaved(false), 2000);
     } catch (e) {
-      alert(e instanceof Error ? e.message : "Ошибка сохранения изменений");
+      setErrorDialog(e instanceof Error ? e.message : "Ошибка сохранения");
     } finally {
       setDetailSaving(false);
+    }
+  };
+
+  // Delete deal
+  const handleDelete = async (id: string) => {
+    if (!confirm("Удалить сделку?")) return;
+    try {
+      const res = await fetch(`/api/opportunities/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Ошибка удаления");
+      if (showDetail && showDetail.id === id) setShowDetail(null);
+      fetchOpportunities();
+    } catch (e) {
+      setErrorDialog(e instanceof Error ? e.message : "Ошибка удаления");
     }
   };
 
   const formatMoney = (val: number | null) =>
     val ? new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", maximumFractionDigits: 0 }).format(val) : "—";
 
-  const nextStage = (current: string): string | null => {
-    const currentIdx = stages.findIndex((s) => s.name === current);
-    if (currentIdx < 0 || currentIdx >= stages.length - 1) return null;
-    return stages[currentIdx + 1].name;
-  };
+  const isClosed = (stageName: string) => stageName === "closed_won" || stageName === "closed_lost";
 
-  const prevStage = (current: string): string | null => {
-    const currentIdx = stages.findIndex((s) => s.name === current);
-    if (currentIdx <= 0) return null;
-    return stages[currentIdx - 1].name;
-  };
+  // Check if a stage is "negotiation"
+  const isNegotiation = (stageName: string) => stageName === "negotiation";
 
-  const stageOrder = ["prospecting", "qualification", "proposal", "negotiation", "closed_won", "closed_lost"];
+  // Group opportunities by stage
+  const groupedByStage = stages.map((stage) => ({
+    stage,
+    opps: opportunities.filter((o) => o.stage.id === stage.id),
+  }));
 
   return (
     <div className="container">
       {errorDialog && <ErrorDialog message={errorDialog} onClose={() => setErrorDialog(null)} />}
 
+      {/* Lost Reason Dialog */}
+      {lostReasonDialog && (
+        <div className="modal-overlay" onClick={() => setLostReasonDialog(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
+            <h2>Причина отказа</h2>
+            <p style={{ fontSize: 14, color: "#666", marginBottom: 16 }}>Укажите причину, по которой сделка проиграна:</p>
+            <div className="form-group">
+              <label>Причина отказа *</label>
+              <textarea
+                value={lostReasonText}
+                onChange={(e) => setLostReasonText(e.target.value)}
+                placeholder="Например: клиент выбрал другого подрядчика..."
+                rows={4}
+                autoFocus
+              />
+            </div>
+            <div className="form-actions">
+              <button className="btn btn-danger" onClick={confirmLostReason}>Закрыть как проигрыш</button>
+              <button className="btn btn-secondary" onClick={() => setLostReasonDialog(null)}>Отмена</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Win Dialog */}
+      {wonDialog && (
+        <div className="modal-overlay" onClick={() => setWonDialog(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
+            <h2>🏆 Победа!</h2>
+            <p style={{ fontSize: 14, color: "#666", marginBottom: 16 }}>Заполните данные контракта для закрытия сделки:</p>
+            <div className="form-group">
+              <label>Сумма контракта *</label>
+              <input
+                type="number"
+                value={wonContractAmount}
+                onChange={(e) => setWonContractAmount(e.target.value)}
+                placeholder="Введите сумму..."
+                autoFocus
+              />
+            </div>
+            <div className="form-group">
+              <label>Данные контракта</label>
+              <textarea
+                value={wonContractData}
+                onChange={(e) => setWonContractData(e.target.value)}
+                placeholder="Номер контракта, условия, сроки..."
+                rows={3}
+              />
+            </div>
+            <div className="form-actions">
+              <button className="btn btn-success" onClick={confirmWon}>Закрыть как победу</button>
+              <button className="btn btn-secondary" onClick={() => setWonDialog(null)}>Отмена</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Header with quick actions */}
       <div className="page-header">
         <h1>Сделки</h1>
-        <button className="btn btn-primary" onClick={openCreate}>+ Новая сделка</button>
-      </div>
-
-      <div className="search-bar">
-        <input placeholder="Поиск по названию..." value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)}>
-          <option value="">Все стадии</option>
-          {stageOrder.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-          <option value="">Все статусы</option>
-          <option value="open">Открыта</option>
-          <option value="closed">Закрыта</option>
-        </select>
-      </div>
-
-      <div className="grid-2" style={{ marginBottom: 24 }}>
-        <div className="chart-container">
-          <h3>Воронка сделок</h3>
-          {stageOrder.map((stageName) => {
-            const count = opportunities.filter((o) => o.stage.name === stageName).length;
-            const maxCount = Math.max(...stageOrder.map((s) => opportunities.filter((o) => o.stage.name === s).length), 1);
-            const width = (count / maxCount) * 100;
-            return (
-              <div key={stageName} style={{ marginBottom: 8 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 2 }}>
-                  <span>{stageName}</span><span>{count}</span>
-                </div>
-                <div style={{ background: "#eee", borderRadius: 4, height: 20, overflow: "hidden" }}>
-                  <div style={{ width: `${width}%`, height: "100%", background: stageName === "closed_won" ? "#2ed573" : stageName === "closed_lost" ? "#ff4757" : "#e94560", borderRadius: 4, transition: "width 0.3s" }} />
-                </div>
-              </div>
-            );
-          })}
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="btn btn-primary" onClick={openCreate}>+ Новая сделка</button>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {opportunities.slice(0, 5).map((o) => (
-            <div key={o.id} className="card" style={{ cursor: "pointer" }} onClick={() => openDetail(o)}>
-              <div style={{ fontWeight: 600, marginBottom: 4 }}>{o.name}</div>
-              <div style={{ fontSize: 13, color: "#666" }}>
-                {o.account.name} — {formatMoney(o.amount)}
-                <span className={`badge badge-${o.stage.name}`} style={{ marginLeft: 8 }}>{o.stage.name}</span>
-              </div>
+      </div>
+
+      {/* Kanban Board */}
+      <div className="kanban-board">
+        {groupedByStage.map(({ stage, opps }) => (
+          <div key={stage.id} className="kanban-column">
+            <div className="kanban-column-header" style={{ background: STAGE_COLORS[stage.name] || "#f0f0f0" }}>
+              <span className="kanban-column-title">{STAGE_LABELS[stage.name] || stage.name}</span>
+              <span className="kanban-column-count">{opps.length}</span>
             </div>
-          ))}
-        </div>
+            <div className="kanban-column-body">
+              {opps.length === 0 && (
+                <div style={{ padding: 16, textAlign: "center", color: "#aaa", fontSize: 13 }}>Пусто</div>
+              )}
+              {opps.map((o) => (
+                <div key={o.id} className="kanban-card" onClick={() => openDetail(o)}>
+                  <div className="kanban-card-name">{o.name}</div>
+                  <div className="kanban-card-amount">{formatMoney(o.amount)}</div>
+                  <div className="kanban-card-company">{o.account.name}</div>
+                  {o.contacts.length > 0 && (
+                    <div className="kanban-card-contacts">
+                      {o.contacts.map((c) => `${c.firstName} ${c.lastName}`).join(", ")}
+                    </div>
+                  )}
+                  {o.closeDate && (
+                    <div className="kanban-card-date">
+                      📅 {new Date(o.closeDate).toLocaleDateString("ru-RU")}
+                    </div>
+                  )}
+                  {/* Stage change buttons */}
+                  {!isClosed(o.stage.name) && (
+                    <div className="kanban-card-actions" onClick={(e) => e.stopPropagation()}>
+                      {stage.order > 1 && stages[stages.findIndex((s) => s.id === stage.id) - 1] && (
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            const prevStage = stages[stages.findIndex((s) => s.id === stage.id) - 1];
+                            if (prevStage) requestStageChange(o.id, prevStage.name);
+                          }}
+                          title="Назад"
+                        >
+                          ◀
+                        </button>
+                      )}
+                      <button className="btn btn-danger btn-sm" onClick={() => handleDelete(o.id)} title="Удалить">✕</button>
+                      {/* If current stage is negotiation, show both Победа and Проигрыш */}
+                      {isNegotiation(stage.name) ? (
+                        <>
+                          <button
+                            className="btn btn-success btn-sm"
+                            onClick={() => requestStageChange(o.id, "closed_won")}
+                            title="Победа"
+                          >
+                            🏆 Победа
+                          </button>
+                          <button
+                            className="btn btn-danger btn-sm"
+                            onClick={() => requestStageChange(o.id, "closed_lost")}
+                            title="Проигрыш"
+                          >
+                            ✕ Проигрыш
+                          </button>
+                        </>
+                      ) : (
+                        /* Normal linear next stage */
+                        stages[stages.findIndex((s) => s.id === stage.id) + 1] && (
+                          <button
+                            className={`btn btn-sm ${
+                              stages[stages.findIndex((s) => s.id === stage.id) + 1].name === "closed_won" ? "btn-success"
+                              : stages[stages.findIndex((s) => s.id === stage.id) + 1].name === "closed_lost" ? "btn-danger"
+                              : "btn-primary"
+                            }`}
+                            onClick={() => {
+                              const nextStage = stages[stages.findIndex((s) => s.id === stage.id) + 1];
+                              if (nextStage) requestStageChange(o.id, nextStage.name);
+                            }}
+                            title="Следующая стадия"
+                          >
+                            ▶ {STAGE_LABELS[stages[stages.findIndex((s) => s.id === stage.id) + 1].name]}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  )}
+                  {isClosed(o.stage.name) && (
+                    <div className="kanban-card-actions" onClick={(e) => e.stopPropagation()}>
+                      <button className="btn btn-danger btn-sm" onClick={() => handleDelete(o.id)} title="Удалить">✕</button>
+                      {o.lostReason && (
+                        <span style={{ fontSize: 11, color: "#999", marginLeft: 4 }}>Причина: {o.lostReason}</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
 
-      <table>
-        <thead>
-          <tr><th>Название</th><th>Компания</th><th>Сумма</th><th>Статус</th><th>Стадия</th><th>Действия</th></tr>
-        </thead>
-        <tbody>
-          {opportunities.map((o) => {
-            const ns = nextStage(o.stage.name);
-            const ps = prevStage(o.stage.name);
-            const isClosed = o.stage.name === "closed_won" || o.stage.name === "closed_lost";
-            return (
-              <tr key={o.id}>
-                <td><span className="link" onClick={() => openDetail(o)}>{o.name}</span></td>
-                <td>{o.account.name}</td>
-                <td>{formatMoney(o.amount)}</td>
-                <td><span className={`badge badge-${o.stage.name}`}>{isClosed ? (o.stage.name === "closed_won" ? "Закрыта (Победа)" : "Закрыта (Проигрыш)") : "Открыта"}</span></td>
-                <td><span className={`badge badge-${o.stage.name}`}>{o.stage.name}</span></td>
-                <td>
-                  <button className="btn btn-secondary btn-sm" onClick={() => openEdit(o)}>✎</button>
-                  {" "}
-                  <button className="btn btn-danger btn-sm" onClick={() => handleDelete(o.id)}>✕</button>
-                  {" "}
-                  {!isClosed && (
-                    <>
-                      {ps && <button className="btn btn-secondary btn-sm" onClick={() => changeStage(o.id, ps)}>◀</button>}
-                      {" "}
-                      {ns && <button className={`btn btn-sm ${ns === "closed_won" ? "btn-success" : ns === "closed_lost" ? "btn-danger" : "btn-primary"}`} onClick={() => changeStage(o.id, ns)}>▶ {ns}</button>}
-                    </>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-
-      {/* Create / Edit modal */}
-      {(showForm || editingOpp) && (
-        <div className="modal-overlay" onClick={() => { setShowForm(false); setEditingOpp(null); }}>
+      {/* Create modal */}
+      {showForm && (
+        <div className="modal-overlay" onClick={() => setShowForm(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h2>{editingOpp ? "Редактировать сделку" : "Новая сделка"}</h2>
+            <h2>Новая сделка</h2>
             <div className="form-group">
               <label>Название *</label>
               <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </div>
             <div className="form-row">
               <div className="form-group">
-                <label>Сумма *</label>
+                <label>Сумма</label>
                 <input type="number" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
               </div>
               <div className="form-group">
-                <label>Дата закрытия *</label>
+                <label>Дата закрытия</label>
                 <input type="date" value={form.closeDate} onChange={(e) => setForm({ ...form, closeDate: e.target.value })} />
               </div>
             </div>
             <div className="form-row">
               <div className="form-group">
                 <label>Компания *</label>
-                {!editingOpp && (
-                  <label style={{ fontSize: 12, fontWeight: 400, marginBottom: 4, display: "block" }}>
-                    <input type="checkbox" checked={useCustomCompany} onChange={(e) => setUseCustomCompany(e.target.checked)} style={{ width: "auto", marginRight: 4 }} />
-                    Новая компания
-                  </label>
-                )}
+                <label style={{ fontSize: 12, fontWeight: 400, marginBottom: 4, display: "block" }}>
+                  <input type="checkbox" checked={useCustomCompany} onChange={(e) => setUseCustomCompany(e.target.checked)} style={{ width: "auto", marginRight: 4 }} />
+                  Новая компания
+                </label>
                 {useCustomCompany ? (
-                  <input value={form.customCompany} onChange={(e) => setForm({ ...form, customCompany: e.target.value })} placeholder="Название новой компании..." />
+                  <input value={form.customCompany} onChange={(e) => setForm({ ...form, customCompany: e.target.value })} placeholder="Название компании..." />
                 ) : (
                   <select value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })}>
                     <option value="">Выберите...</option>
@@ -604,25 +680,38 @@ export default function OpportunitiesPage() {
                 <label>Стадия *</label>
                 <select value={form.stageId} onChange={(e) => setForm({ ...form, stageId: e.target.value })}>
                   <option value="">Выберите...</option>
-                  {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  {stages.map((s) => <option key={s.id} value={s.id}>{STAGE_LABELS[s.name] || s.name}</option>)}
                 </select>
               </div>
             </div>
+            <div className="form-row">
+              <div className="form-group">
+                <label>Контакт Имя</label>
+                <input value={form.contactFirstName} onChange={(e) => setForm({ ...form, contactFirstName: e.target.value })} placeholder="Имя контакта..." />
+              </div>
+              <div className="form-group">
+                <label>Контакт Фамилия</label>
+                <input value={form.contactLastName} onChange={(e) => setForm({ ...form, contactLastName: e.target.value })} placeholder="Фамилия контакта..." />
+              </div>
+            </div>
             <div className="form-actions">
-              <button className="btn btn-primary" onClick={editingOpp ? handleUpdate : handleCreate}>
-                {editingOpp ? "Сохранить" : "Создать"}
-              </button>
-              <button className="btn btn-secondary" onClick={() => { setShowForm(false); setEditingOpp(null); }}>Отмена</button>
+              <button className="btn btn-primary" onClick={handleCreate}>Создать</button>
+              <button className="btn btn-secondary" onClick={() => setShowForm(false)}>Отмена</button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Detail card — editable with Save button */}
+      {/* Detail card modal */}
       {showDetail && (
-        <div className="modal-overlay" onClick={() => setShowDetail(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 700, maxHeight: "90vh", overflowY: "auto" }}>
-            <h2 style={{ marginBottom: 16 }}>Карточка сделки</h2>
+        <div className="modal-overlay" onClick={closeDetail}>
+          <div className="modal detail-modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+              <h2 style={{ margin: 0 }}>Карточка сделки</h2>
+              <span className={`badge badge-${showDetail.stage.name}`}>
+                {STAGE_LABELS[showDetail.stage.name] || showDetail.stage.name}
+              </span>
+            </div>
 
             {/* Editable fields */}
             <div className="form-group">
@@ -649,7 +738,6 @@ export default function OpportunitiesPage() {
                   onChange={(e) => {
                     const newAccountId = e.target.value;
                     setDetailForm({ ...detailForm, accountId: newAccountId });
-                    // Auto-load contacts for the selected account
                     if (newAccountId) fetchAccountContacts(newAccountId);
                     else setDetailContacts([]);
                   }}
@@ -662,17 +750,17 @@ export default function OpportunitiesPage() {
                 <label>Стадия *</label>
                 <select value={detailForm.stageId} onChange={(e) => setDetailForm({ ...detailForm, stageId: e.target.value })}>
                   <option value="">Выберите...</option>
-                  {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  {stages.map((s) => <option key={s.id} value={s.id}>{STAGE_LABELS[s.name] || s.name}</option>)}
                 </select>
               </div>
             </div>
 
-            {/* Contacts — auto-displayed from Contacts tab (read-only) */}
+            {/* Contacts */}
             <div className="form-group">
               <label>Контакты</label>
               <div style={{ border: "1px solid #ddd", borderRadius: 4, padding: 12, background: "#fafafa" }}>
                 {detailContacts.length === 0 ? (
-                  <span style={{ color: "#999", fontSize: 13 }}>Нет контактов для данной компании</span>
+                  <span style={{ color: "#999", fontSize: 13 }}>Нет контактов</span>
                 ) : (
                   detailContacts.map((c) => (
                     <div key={c.id} style={{ fontSize: 14, padding: "4px 0", borderBottom: "1px solid #eee" }}>
@@ -683,64 +771,169 @@ export default function OpportunitiesPage() {
               </div>
             </div>
 
+            {/* Contract data display for won deals */}
+            {showDetail.stage.name === "closed_won" && (showDetail.amount || showDetail.contractData) && (
+              <div style={{ background: "#e8f5e9", borderRadius: 4, padding: 12, marginBottom: 12 }}>
+                <div style={{ fontWeight: 600, marginBottom: 8, color: "#2e7d32" }}>Данные контракта</div>
+                {showDetail.amount && (
+                  <div style={{ fontSize: 14, marginBottom: 4 }}>
+                    <strong>Сумма контракта:</strong> {formatMoney(showDetail.amount)}
+                  </div>
+                )}
+                {showDetail.contractData && (
+                  <div style={{ fontSize: 14 }}>
+                    <strong>Данные контракта:</strong> {showDetail.contractData}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Lost reason display */}
+            {showDetail.stage.name === "closed_lost" && showDetail.lostReason && (
+              <div className="form-group">
+                <label>Причина отказа</label>
+                <div style={{ padding: 12, background: "#fce4ec", borderRadius: 4, fontSize: 14, color: "#c62828" }}>
+                  {showDetail.lostReason}
+                </div>
+              </div>
+            )}
+
             {/* Quick stage change buttons */}
-            {!["closed_won", "closed_lost"].includes(showDetail.stage.name) && (
+            {!isClosed(showDetail.stage.name) && (
               <div className="quick-actions">
-                {prevStage(showDetail.stage.name) && (
-                  <button className="btn btn-secondary" onClick={() => changeStage(showDetail.id, prevStage(showDetail.stage.name)!)}>
-                    ◀ Назад
-                  </button>
-                )}
-                {nextStage(showDetail.stage.name) && (
-                  <button
-                    className={`btn ${nextStage(showDetail.stage.name) === "closed_won" ? "btn-success" : nextStage(showDetail.stage.name) === "closed_lost" ? "btn-danger" : "btn-primary"}`}
-                    onClick={() => changeStage(showDetail.id, nextStage(showDetail.stage.name)!)}
-                  >
-                    {nextStage(showDetail.stage.name) === "closed_won" ? "Победа" : nextStage(showDetail.stage.name) === "closed_lost" ? "Проигрыш" : `▶ ${nextStage(showDetail.stage.name)}`}
-                  </button>
-                )}
+                {(() => {
+                  const currentIdx = stages.findIndex((s) => s.id === showDetail.stage.id);
+                  const currentStage = stages[currentIdx];
+                  const prevStage = currentIdx > 0 ? stages[currentIdx - 1] : null;
+
+                  // If current stage is negotiation, show Победа and Проигрыш
+                  if (currentStage && isNegotiation(currentStage.name)) {
+                    return (
+                      <>
+                        {prevStage && !isClosed(prevStage.name) && (
+                          <button className="btn btn-secondary" onClick={() => requestStageChange(showDetail.id, prevStage.name)}>
+                            ◀ {STAGE_LABELS[prevStage.name]}
+                          </button>
+                        )}
+                        <button
+                          className="btn btn-success"
+                          onClick={() => requestStageChange(showDetail.id, "closed_won")}
+                        >
+                          🏆 Победа
+                        </button>
+                        <button
+                          className="btn btn-danger"
+                          onClick={() => requestStageChange(showDetail.id, "closed_lost")}
+                        >
+                          ✕ Проигрыш
+                        </button>
+                      </>
+                    );
+                  }
+
+                  // Normal linear navigation for other stages
+                  const nextStage = currentIdx < stages.length - 1 ? stages[currentIdx + 1] : null;
+                  return (
+                    <>
+                      {prevStage && !isClosed(prevStage.name) && (
+                        <button className="btn btn-secondary" onClick={() => requestStageChange(showDetail.id, prevStage.name)}>
+                          ◀ {STAGE_LABELS[prevStage.name]}
+                        </button>
+                      )}
+                      {nextStage && (
+                        <button
+                          className={`btn ${nextStage.name === "closed_won" ? "btn-success" : nextStage.name === "closed_lost" ? "btn-danger" : "btn-primary"}`}
+                          onClick={() => requestStageChange(showDetail.id, nextStage.name)}
+                        >
+                          {nextStage.name === "closed_won" ? "🏆 Победа" : nextStage.name === "closed_lost" ? "✕ Проигрыш" : `▶ ${STAGE_LABELS[nextStage.name]}`}
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             )}
 
             {/* Activities section */}
             <h3 style={{ marginTop: 24, marginBottom: 12 }}>Активности</h3>
-            <div style={{ marginBottom: 12 }}>
-              <div className="form-group">
-                <label>Добавить заметку</label>
-                <input value={newNote} onChange={(e) => setNewNote(e.target.value)} placeholder="Текст заметки..." />
-              </div>
-              <div className="form-group">
-                <label>Добавить задачу</label>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <input value={newTask.content} onChange={(e) => setNewTask({ ...newTask, content: e.target.value })} placeholder="Описание задачи..." style={{ flex: 2 }} />
-                  <input type="date" value={newTask.dueDate} onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })} style={{ flex: 1 }} />
-                </div>
-              </div>
+
+            {/* Quick add note */}
+            <div className="quick-add-row">
+              <input
+                value={newNote}
+                onChange={(e) => setNewNote(e.target.value)}
+                placeholder="Быстрая заметка..."
+                onKeyDown={(e) => { if (e.key === "Enter" && newNote.trim()) addNote(); }}
+              />
+              <button className="btn btn-primary btn-sm" onClick={addNote} disabled={!newNote.trim()}>+</button>
             </div>
-            {activities.map((a) => (
-              <div key={a.id} className={`activity-item ${a.type === "task" && !a.done && a.dueDate && new Date(a.dueDate) < new Date() ? "task-overdue" : ""}`} style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-                <button
-                  className="btn btn-danger btn-sm"
-                  style={{ flexShrink: 0, padding: "2px 8px", fontSize: 14, lineHeight: "20px" }}
-                  onClick={() => deleteActivity(a.id)}
-                  title="Удалить активность"
+
+            {/* Quick add task */}
+            <div className="quick-add-row" style={{ marginTop: 8 }}>
+              <input
+                value={newTask.content}
+                onChange={(e) => setNewTask({ ...newTask, content: e.target.value })}
+                placeholder="Новая задача..."
+                style={{ flex: 2 }}
+                onKeyDown={(e) => { if (e.key === "Enter" && newTask.content.trim()) addTask(); }}
+              />
+              <input
+                type="date"
+                value={newTask.dueDate}
+                onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })}
+                style={{ flex: 1 }}
+              />
+              <button className="btn btn-primary btn-sm" onClick={addTask} disabled={!newTask.content.trim()}>+</button>
+            </div>
+
+            {/* Activities list */}
+            <div style={{ marginTop: 16 }}>
+              {activities.length === 0 && (
+                <div style={{ textAlign: "center", padding: 16, color: "#aaa", fontSize: 13 }}>Нет активностей</div>
+              )}
+              {activities.map((a) => (
+                <div
+                  key={a.id}
+                  className={`activity-item ${a.type === "task" && !a.done && a.dueDate && new Date(a.dueDate) < new Date() ? "task-overdue" : ""}`}
+                  style={{ display: "flex", alignItems: "flex-start", gap: 8 }}
                 >
-                  −
-                </button>
-                <div style={{ flex: 1 }}>
-                  <div className="activity-type">{a.type === "note" ? "Заметка" : "Задача"}</div>
-                  <div className="activity-content">{a.content}</div>
-                  <div className="activity-meta">
-                    {a.dueDate && `Срок: ${new Date(a.dueDate).toLocaleDateString("ru-RU")} | `}
-                    {a.type === "task" && (
-                      <span style={{ cursor: "pointer" }} onClick={() => toggleDone(a)}>
-                        {a.done ? "✓ Выполнено" : "○ В работе"}
+                  {a.type === "task" && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2, flexShrink: 0 }}>
+                      <input
+                        type="checkbox"
+                        checked={a.done}
+                        onChange={() => toggleDone(a)}
+                        style={{ marginTop: 1 }}
+                      />
+                      <span style={{ fontSize: 12, color: a.done ? "#c62828" : "#666", fontWeight: a.done ? 600 : 400, whiteSpace: "nowrap" }}>
+                        {a.done ? "Задача выполнена" : "Задача"}
                       </span>
-                    )}
+                    </div>
+                  )}
+                  {a.type === "note" && (
+                    <span style={{ fontSize: 12, color: "#666", marginTop: 2, flexShrink: 0 }}>📝 Заметка</span>
+                  )}
+                  <div style={{ flex: 1 }}>
+                    <div className="activity-content" style={a.done ? { textDecoration: "line-through", color: "#aaa" } : {}}>
+                      {a.content}
+                    </div>
+                    <div className="activity-meta">
+                      {a.dueDate && `Срок: ${new Date(a.dueDate).toLocaleDateString("ru-RU")}`}
+                      {a.dueDate && " | "}
+                      {new Date(a.createdAt).toLocaleDateString("ru-RU")}
+                    </div>
                   </div>
+                  <button
+                    className="btn btn-danger btn-sm"
+                    style={{ flexShrink: 0, padding: "2px 8px", fontSize: 12 }}
+                    onClick={() => deleteActivity(a.id)}
+                    title="Удалить"
+                  >
+                    −
+                  </button>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
 
             {/* Save all changes button */}
             <div style={{ marginTop: 24, paddingTop: 16, borderTop: "1px solid #eee" }}>
@@ -750,7 +943,7 @@ export default function OpportunitiesPage() {
                 onClick={saveDetailChanges}
                 disabled={detailSaving}
               >
-                {detailSaving ? "Сохранение..." : detailSaved ? "✓ Изменения сохранены" : "Сохранить изменения"}
+                {detailSaving ? "Сохранение..." : detailSaved ? "✓ Сохранено" : "Сохранить изменения"}
               </button>
             </div>
           </div>

@@ -37,6 +37,9 @@ export const opportunitySchema = z.object({
   accountId: z.string().min(1, "Account is required"),
   stageId: z.string().min(1, "Stage is required"),
   contactIds: z.array(z.string()).optional(),
+  contractData: z.string().optional().nullable(),
+  contactFirstName: z.string().optional().nullable().transform(v => v ?? ""),
+  contactLastName: z.string().optional().nullable().transform(v => v ?? ""),
 });
 
 export const activitySchema = z.object({
