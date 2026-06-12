@@ -40,6 +40,8 @@ enum ActivityType {
 model Lead {
   id            String     @id @default(cuid())
   name          String
+  firstName     String     @default("")
+  lastName      String     @default("")
   email         String?
   phone         String?
   companyName   String?

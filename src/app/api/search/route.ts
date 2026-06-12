@@ -18,12 +18,17 @@ export async function GET(req: NextRequest) {
           { email: { contains: q, mode: "insensitive" } },
         ],
       },
+      select: { id: true, name: true, companyName: true, status: true, source: true },
       take: 5,
     }),
     prisma.account.findMany({
       where: {
-        name: { contains: q, mode: "insensitive" },
+        OR: [
+          { name: { contains: q, mode: "insensitive" } },
+          { industry: { contains: q, mode: "insensitive" } },
+        ],
       },
+      select: { id: true, name: true, industry: true },
       take: 5,
     }),
     prisma.contact.findMany({
@@ -32,14 +37,20 @@ export async function GET(req: NextRequest) {
           { firstName: { contains: q, mode: "insensitive" } },
           { lastName: { contains: q, mode: "insensitive" } },
           { email: { contains: q, mode: "insensitive" } },
+          { account: { name: { contains: q, mode: "insensitive" } } },
         ],
       },
+      select: { id: true, firstName: true, lastName: true, email: true, account: { select: { name: true } } },
       take: 5,
     }),
     prisma.opportunity.findMany({
       where: {
-        name: { contains: q, mode: "insensitive" },
+        OR: [
+          { name: { contains: q, mode: "insensitive" } },
+          { account: { name: { contains: q, mode: "insensitive" } } },
+        ],
       },
+      select: { id: true, name: true, amount: true, account: { select: { name: true } } },
       take: 5,
     }),
   ]);

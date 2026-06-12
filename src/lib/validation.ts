@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const leadSchema = z.object({
   name: z.string().min(1, "Name is required"),
+  firstName: z.string().optional().nullable().transform(v => v ?? ""),
+  lastName: z.string().optional().nullable().transform(v => v ?? ""),
   email: z.string().email().optional().nullable(),
   phone: z.string().optional().nullable(),
   companyName: z.string().optional().nullable(),

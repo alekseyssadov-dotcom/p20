@@ -33,7 +33,22 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    return NextResponse.json(leads);
+    // Check canConvert for each lead
+    const companyNameList = leads.map(l => (l.companyName || l.name).trim()).filter(Boolean);
+    const existingAccounts = companyNameList.length > 0
+      ? await prisma.account.findMany({
+          where: { name: { in: companyNameList, mode: "insensitive" } },
+          select: { name: true },
+        })
+      : [];
+    const existingNames = new Set(existingAccounts.map(a => a.name.toLowerCase()));
+
+    const result = leads.map(lead => ({
+      ...lead,
+      canConvert: lead.status !== "converted" && lead.status !== "disqualified" && !existingNames.has((lead.companyName || lead.name).trim().toLowerCase()),
+    }));
+
+    return NextResponse.json(result);
   } catch (e) {
     console.error("GET /api/leads error:", e);
     return NextResponse.json({ error: "Failed to fetch leads" }, { status: 500 });

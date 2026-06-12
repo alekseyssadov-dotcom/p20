@@ -5,6 +5,8 @@ import { useState, useEffect, useCallback } from "react";
 interface Lead {
   id: string;
   name: string;
+  firstName: string;
+  lastName: string;
   email: string | null;
   phone: string | null;
   companyName: string | null;
@@ -15,6 +17,7 @@ interface Lead {
   account: { id: string; name: string } | null;
   contact: { id: string; firstName: string; lastName: string } | null;
   opportunity: { id: string; name: string } | null;
+  canConvert: boolean;
 }
 
 const statusLabels: Record<string, string> = {
@@ -35,14 +38,14 @@ export default function LeadsPage() {
   const [showDetail, setShowDetail] = useState<Lead | null>(null);
   const [showConvert, setShowConvert] = useState<Lead | null>(null);
   const [form, setForm] = useState({
-    name: "", email: "", phone: "", companyName: "",
+    name: "", firstName: "", lastName: "", email: "", phone: "", companyName: "",
     source: "site", notes: "", budget: "",
   });
   const [convertForm, setConvertForm] = useState({
     createOpportunity: false, opportunityName: "", opportunityAmount: "",
   });
   const [editDetail, setEditDetail] = useState({
-    companyName: "", email: "", phone: "", budget: "", status: "",
+    firstName: "", lastName: "", companyName: "", email: "", phone: "", budget: "", status: "",
   });
 
   const fetchLeads = useCallback(async () => {
@@ -64,6 +67,8 @@ export default function LeadsPage() {
   const openDetail = (lead: Lead) => {
     setShowDetail(lead);
     setEditDetail({
+      firstName: lead.firstName || "",
+      lastName: lead.lastName || "",
       companyName: lead.companyName || "",
       email: lead.email || "",
       phone: lead.phone || "",
@@ -88,7 +93,7 @@ export default function LeadsPage() {
         throw new Error(err.error || "Ошибка создания");
       }
       setShowForm(false);
-      setForm({ name: "", email: "", phone: "", companyName: "", source: "site", notes: "", budget: "" });
+      setForm({ name: "", firstName: "", lastName: "", email: "", phone: "", companyName: "", source: "site", notes: "", budget: "" });
       fetchLeads();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка создания лида");
@@ -163,6 +168,8 @@ export default function LeadsPage() {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          firstName: editDetail.firstName || null,
+          lastName: editDetail.lastName || null,
           companyName: editDetail.companyName || null,
           email: editDetail.email || null,
           phone: editDetail.phone || null,
@@ -176,6 +183,8 @@ export default function LeadsPage() {
       }
       setShowDetail({
         ...showDetail,
+        firstName: editDetail.firstName,
+        lastName: editDetail.lastName,
         companyName: editDetail.companyName || null,
         email: editDetail.email || null,
         phone: editDetail.phone || null,
@@ -192,7 +201,8 @@ export default function LeadsPage() {
   const openEdit = (lead: Lead) => {
     setEditingLead(lead);
     setForm({
-      name: lead.name, email: lead.email || "", phone: lead.phone || "",
+      name: lead.name, firstName: lead.firstName || "", lastName: lead.lastName || "",
+      email: lead.email || "", phone: lead.phone || "",
       companyName: lead.companyName || "", source: lead.source,
       notes: lead.notes || "", budget: lead.budget?.toString() || "",
     });
@@ -279,6 +289,16 @@ export default function LeadsPage() {
             </div>
             <div className="form-row">
               <div className="form-group">
+                <label>Имя</label>
+                <input value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} placeholder="Имя контактного лица" />
+              </div>
+              <div className="form-group">
+                <label>Фамилия</label>
+                <input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} placeholder="Фамилия контактного лица" />
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="form-group">
                 <label>Email</label>
                 <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
@@ -333,6 +353,14 @@ export default function LeadsPage() {
                 <span className={`badge badge-${showDetail.source}`}>{showDetail.source}</span>
               </div>
               <div className="detail-item">
+                <label>Имя</label>
+                <input value={editDetail.firstName} onChange={(e) => setEditDetail({ ...editDetail, firstName: e.target.value })} placeholder="Имя контактного лица" />
+              </div>
+              <div className="detail-item">
+                <label>Фамилия</label>
+                <input value={editDetail.lastName} onChange={(e) => setEditDetail({ ...editDetail, lastName: e.target.value })} placeholder="Фамилия контактного лица" />
+              </div>
+              <div className="detail-item">
                 <label>Email</label>
                 <input value={editDetail.email} onChange={(e) => setEditDetail({ ...editDetail, email: e.target.value })} />
               </div>
@@ -358,23 +386,47 @@ export default function LeadsPage() {
 
             {showDetail.notes && <p style={{ marginTop: 12, fontSize: 14, color: "#666" }}>{showDetail.notes}</p>}
 
-            {showDetail.account && (
-              <p style={{ marginTop: 8, fontSize: 13 }}>
-                Связанная компания: <a href={`/accounts`} className="link">{showDetail.account.name}</a>
-              </p>
-            )}
-            {showDetail.contact && (
-              <p style={{ fontSize: 13 }}>
-                Контакт: <span className="link">{showDetail.contact.firstName} {showDetail.contact.lastName}</span>
-              </p>
-            )}
-            {showDetail.opportunity && (
-              <p style={{ fontSize: 13 }}>
-                Сделка: <span className="link">{showDetail.opportunity.name}</span>
-              </p>
-            )}
+            {/* Convertibility status indicator */}
+            <div style={{ marginTop: 16, padding: 12, borderRadius: 8, background: showDetail.status === "converted" ? "#e8f5e9" : !showDetail.canConvert ? "#ffebee" : "#fff3e0", border: `1px solid ${showDetail.status === "converted" ? "#a5d6a7" : !showDetail.canConvert ? "#ef9a9a" : "#ffcc80"}` }}>
+              {showDetail.status === "converted" ? (
+                <div>
+                  <strong style={{ color: "#2e7d32" }}>✓ Сконвертирован</strong>
+                  {showDetail.account && (
+                    <p style={{ margin: "4px 0 0", fontSize: 13 }}>
+                      Компания: <span className="link">{showDetail.account.name}</span>
+                    </p>
+                  )}
+                  {showDetail.contact && (
+                    <p style={{ margin: "4px 0 0", fontSize: 13 }}>
+                      Контакт: <span className="link">{showDetail.contact.firstName} {showDetail.contact.lastName}</span>
+                    </p>
+                  )}
+                  {showDetail.opportunity && (
+                    <p style={{ margin: "4px 0 0", fontSize: 13 }}>
+                      Сделка: <span className="link">{showDetail.opportunity.name}</span>
+                    </p>
+                  )}
+                </div>
+              ) : !showDetail.canConvert ? (
+                <div>
+                  <strong style={{ color: "#c62828" }}>✕ Нельзя конвертировать</strong>
+                  <p style={{ margin: "4px 0 0", fontSize: 13, color: "#666" }}>
+                    {showDetail.status === "disqualified"
+                      ? "Лид дисквалифицирован"
+                      : `Компания «${showDetail.companyName || showDetail.name}» уже существует во вкладке «Компании»`}
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <strong style={{ color: "#e65100" }}>⟳ Можно конвертировать</strong>
+                  <p style={{ margin: "4px 0 0", fontSize: 13, color: "#666" }}>
+                    Лид готов к конвертации в компанию, контакт и сделку
+                  </p>
+                </div>
+              )}
+            </div>
 
-            {showDetail.status !== "converted" && showDetail.status !== "disqualified" && (
+            {showDetail.canConvert && (
               <div className="quick-actions">
                 <button className="btn btn-success" onClick={() => { setShowConvert(showDetail); setShowDetail(null); }}>
                   Конвертировать в клиента

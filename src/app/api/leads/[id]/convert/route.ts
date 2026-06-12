@@ -17,18 +17,31 @@ export async function POST(
     const lead = await prisma.lead.findUnique({ where: { id } });
     if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
 
+    if (lead.status === LeadStatus.converted) {
+      return NextResponse.json({ error: "Лид уже сконвертирован" }, { status: 400 });
+    }
+
+    // Check if a company with this name already exists
+    const companyName = lead.companyName || lead.name;
+    const existingAccount = await prisma.account.findFirst({
+      where: { name: { equals: companyName, mode: "insensitive" } },
+    });
+    if (existingAccount) {
+      return NextResponse.json({ error: `Компания «${companyName}» уже существует. Конвертация невозможна.` }, { status: 400 });
+    }
+
     const result = await prisma.$transaction(async (tx) => {
       const account = await tx.account.create({
         data: {
-          name: lead.companyName || lead.name,
+          name: companyName,
           phone: lead.phone,
         },
       });
 
       const contact = await tx.contact.create({
         data: {
-          firstName: lead.name.split(" ")[0] || lead.name,
-          lastName: lead.name.split(" ").slice(1).join(" ") || "",
+          firstName: lead.firstName || "",
+          lastName: lead.lastName || "",
           email: lead.email,
           phone: lead.phone,
           accountId: account.id,

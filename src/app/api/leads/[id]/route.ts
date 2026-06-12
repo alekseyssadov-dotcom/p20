@@ -20,7 +20,18 @@ export async function GET(
 
     if (!lead) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    return NextResponse.json(lead);
+    // Check canConvert
+    const companyName = (lead.companyName || lead.name).trim();
+    const existingAccount = companyName
+      ? await prisma.account.findFirst({
+          where: { name: { equals: companyName, mode: "insensitive" } },
+          select: { id: true },
+        })
+      : null;
+
+    const canConvert = lead.status !== "converted" && lead.status !== "disqualified" && !existingAccount;
+
+    return NextResponse.json({ ...lead, canConvert });
   } catch (e) {
     console.error("GET /api/leads/[id] error:", e);
     return NextResponse.json({ error: "Failed to fetch lead" }, { status: 500 });
