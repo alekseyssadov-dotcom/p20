@@ -29,7 +29,22 @@ export async function GET(req: NextRequest) {
       include: { account: true, opportunities: { select: { id: true, name: true, amount: true } } },
     });
 
-    return NextResponse.json(contacts);
+    // For each contact, also include ALL opportunities from the same account
+    // to ensure sync with Deals tab even if M2M links are missing
+    const enrichedContacts = await Promise.all(
+      contacts.map(async (contact) => {
+        const accountOpportunities = await prisma.opportunity.findMany({
+          where: { accountId: contact.accountId },
+          select: { id: true, name: true, amount: true },
+        });
+        // Merge M2M opportunities + account opportunities (no duplicates)
+        const seenIds = new Set(contact.opportunities.map((o) => o.id));
+        const merged = [...contact.opportunities, ...accountOpportunities.filter((o) => !seenIds.has(o.id))];
+        return { ...contact, opportunities: merged };
+      })
+    );
+
+    return NextResponse.json(enrichedContacts);
   } catch (e) {
     console.error("GET /api/contacts error:", e);
     return NextResponse.json({ error: "Failed to fetch contacts" }, { status: 500 });

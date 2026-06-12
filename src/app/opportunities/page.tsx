@@ -378,7 +378,7 @@ export default function OpportunitiesPage() {
     }
     setDetailSaving(true);
     try {
-      // Save deal fields
+      // Save deal fields (include contactIds to maintain M2M links)
       const res = await fetch(`/api/opportunities/${showDetail.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -388,6 +388,7 @@ export default function OpportunitiesPage() {
           closeDate: detailForm.closeDate ? new Date(detailForm.closeDate).toISOString() : null,
           accountId: detailForm.accountId,
           stageId: detailForm.stageId,
+          contactIds: detailContacts.map((c) => c.id),
         }),
       });
       if (!res.ok) {

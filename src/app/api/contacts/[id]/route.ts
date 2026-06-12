@@ -11,12 +11,22 @@ export async function GET(
     const { id } = await params;
     const contact = await prisma.contact.findUnique({
       where: { id },
-      include: { account: true },
+      include: { account: true, opportunities: { select: { id: true, name: true, amount: true } } },
     });
 
     if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    return NextResponse.json(contact);
+    // Also get ALL opportunities from the same account to ensure sync with Deals tab
+    const accountOpportunities = await prisma.opportunity.findMany({
+      where: { accountId: contact.accountId },
+      select: { id: true, name: true, amount: true },
+    });
+
+    // Merge M2M opportunities + account opportunities (no duplicates)
+    const seenIds = new Set(contact.opportunities.map((o) => o.id));
+    const merged = [...contact.opportunities, ...accountOpportunities.filter((o) => !seenIds.has(o.id))];
+
+    return NextResponse.json({ ...contact, opportunities: merged });
   } catch (e) {
     console.error("GET /api/contacts/[id] error:", e);
     return NextResponse.json({ error: "Failed to fetch contact" }, { status: 500 });

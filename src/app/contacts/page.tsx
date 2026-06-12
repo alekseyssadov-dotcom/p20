@@ -82,18 +82,45 @@ export default function ContactsPage() {
     }
   };
 
-  const openDetail = (c: Contact) => {
-    setShowDetail(c);
+  const openDetail = async (c: Contact) => {
+    // Fetch fresh contact data with up-to-date opportunities
+    try {
+      const res = await fetch(`/api/contacts/${c.id}`);
+      if (res.ok) {
+        const freshContact = await res.json();
+        setShowDetail(freshContact);
+        setEditDetail({
+          firstName: freshContact.firstName,
+          lastName: freshContact.lastName,
+          companyName: freshContact.account.name,
+          position: freshContact.position || "",
+          phone: freshContact.phone || "",
+          email: freshContact.email || "",
+        });
+      } else {
+        setShowDetail(c);
+        setEditDetail({
+          firstName: c.firstName,
+          lastName: c.lastName,
+          companyName: c.account.name,
+          position: c.position || "",
+          phone: c.phone || "",
+          email: c.email || "",
+        });
+      }
+    } catch {
+      setShowDetail(c);
+      setEditDetail({
+        firstName: c.firstName,
+        lastName: c.lastName,
+        companyName: c.account.name,
+        position: c.position || "",
+        phone: c.phone || "",
+        email: c.email || "",
+      });
+    }
     setNewNote("");
     setNewTask({ content: "", dueDate: "" });
-    setEditDetail({
-      firstName: c.firstName,
-      lastName: c.lastName,
-      companyName: c.account.name,
-      position: c.position || "",
-      phone: c.phone || "",
-      email: c.email || "",
-    });
     fetchActivities("contact", c.id);
   };
 

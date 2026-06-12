@@ -46,6 +46,15 @@ export async function PATCH(
       updateData.contacts = {
         set: contactIds.map((cid: string) => ({ id: cid })),
       };
+    } else if (data.accountId) {
+      // When account changes without explicit contactIds, auto-connect contacts from new account
+      const accountContacts = await prisma.contact.findMany({
+        where: { accountId: data.accountId },
+        select: { id: true },
+      });
+      updateData.contacts = {
+        set: accountContacts.map((c) => ({ id: c.id })),
+      };
     }
 
     const opportunity = await prisma.opportunity.update({

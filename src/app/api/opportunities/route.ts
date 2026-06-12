@@ -55,11 +55,21 @@ export async function POST(req: NextRequest) {
 
     const { contactIds, ...data } = parsed;
 
+    // If no explicit contactIds, auto-connect all contacts from the account
+    let finalContactIds = contactIds;
+    if (!finalContactIds || finalContactIds.length === 0) {
+      const accountContacts = await prisma.contact.findMany({
+        where: { accountId: data.accountId },
+        select: { id: true },
+      });
+      finalContactIds = accountContacts.map((c) => c.id);
+    }
+
     const opportunity = await prisma.opportunity.create({
       data: {
         ...data,
-        ...(contactIds && contactIds.length > 0
-          ? { contacts: { connect: contactIds.map((id: string) => ({ id })) } }
+        ...(finalContactIds.length > 0
+          ? { contacts: { connect: finalContactIds.map((id: string) => ({ id })) } }
           : {}),
       },
     });
