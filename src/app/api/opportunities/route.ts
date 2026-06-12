@@ -23,7 +23,17 @@ export async function GET(req: NextRequest) {
         name: stage
       };
     }
-    if (status) where.status = status;
+    if (status === "open") {
+      where.stage = {
+        ...(where.stage || {}),
+        name: { notIn: ["closed_won", "closed_lost"] },
+      };
+    } else if (status === "closed") {
+      where.stage = {
+        ...(where.stage || {}),
+        name: { in: ["closed_won", "closed_lost"] },
+      };
+    }
 
     const opportunities = await prisma.opportunity.findMany({
       where,

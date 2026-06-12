@@ -7,6 +7,7 @@ export async function GET(req: NextRequest) {
   try {
     const url = new URL(req.url);
     const search = url.searchParams.get("search") || "";
+    const accountId = url.searchParams.get("accountId") || "";
 
     const where: Record<string, unknown> = {};
 
@@ -18,10 +19,14 @@ export async function GET(req: NextRequest) {
       ];
     }
 
+    if (accountId) {
+      where.accountId = accountId;
+    }
+
     const contacts = await prisma.contact.findMany({
       where: where as never,
       orderBy: { createdAt: "desc" },
-      include: { account: true },
+      include: { account: true, opportunities: { select: { id: true, name: true, amount: true } } },
     });
 
     return NextResponse.json(contacts);

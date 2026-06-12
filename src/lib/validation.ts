@@ -30,7 +30,7 @@ export const contactSchema = z.object({
 
 export const opportunitySchema = z.object({
   name: z.string().min(1, "Name is required"),
-  amount: z.number().positive().optional().nullable(),
+  amount: z.number().optional().nullable(),
   closeDate: z.string().datetime().optional().nullable(),
   accountId: z.string().min(1, "Account is required"),
   stageId: z.string().min(1, "Stage is required"),

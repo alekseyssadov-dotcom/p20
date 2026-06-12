@@ -2,10 +2,17 @@
 
 import { useState, useEffect, useCallback } from "react";
 
+interface OpportunityInfo {
+  id: string;
+  name: string;
+  amount: string | null;
+}
+
 interface Contact {
   id: string; firstName: string; lastName: string; email: string | null;
   phone: string | null; position: string | null;
   account: { id: string; name: string };
+  opportunities: OpportunityInfo[];
 }
 
 interface Account { id: string; name: string; }
@@ -394,6 +401,32 @@ export default function ContactsPage() {
             </div>
             <div className="form-actions" style={{ marginTop: 12 }}>
               <button className="btn btn-primary" onClick={handleSaveDetail}>Сохранить изменения</button>
+            </div>
+
+            <div style={{ marginTop: 24, borderTop: "1px solid #e5e7eb", paddingTop: 16 }}>
+              <h3 style={{ marginBottom: 12, fontSize: 16, fontWeight: 600 }}>Сделки</h3>
+              {showDetail.opportunities && showDetail.opportunities.length > 0 ? (
+                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign: "left", padding: "6px 8px", borderBottom: "1px solid #e5e7eb", fontWeight: 500, fontSize: 13 }}>Название</th>
+                      <th style={{ textAlign: "right", padding: "6px 8px", borderBottom: "1px solid #e5e7eb", fontWeight: 500, fontSize: 13 }}>Сумма</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {showDetail.opportunities.map((opp) => (
+                      <tr key={opp.id}>
+                        <td style={{ padding: "6px 8px", borderBottom: "1px solid #f3f4f6", fontSize: 14 }}>{opp.name}</td>
+                        <td style={{ padding: "6px 8px", borderBottom: "1px solid #f3f4f6", fontSize: 14, textAlign: "right" }}>
+                          {opp.amount ? Number(opp.amount).toLocaleString("ru-RU", { style: "currency", currency: "RUB" }) : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p style={{ color: "#9ca3af", fontSize: 14 }}>Нет связанных сделок</p>
+              )}
             </div>
 
           </div>

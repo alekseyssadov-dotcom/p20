@@ -11,7 +11,6 @@ interface Opportunity {
 
 interface Stage { id: string; name: string; order: number; }
 interface Account { id: string; name: string; }
-interface ContactItem { id: string; firstName: string; lastName: string; }
 interface Activity { id: string; type: string; content: string; dueDate: string | null; done: boolean; }
 
 function ErrorDialog({ message, onClose }: { message: string; onClose: () => void }) {
@@ -42,8 +41,12 @@ export default function OpportunitiesPage() {
   const [activities, setActivities] = useState<Activity[]>([]);
   const [newNote, setNewNote] = useState("");
   const [newTask, setNewTask] = useState({ content: "", dueDate: "" });
-  const [contactsList, setContactsList] = useState<ContactItem[]>([]);
-  const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
+
+  // Detail card state
+  const [detailForm, setDetailForm] = useState({ name: "", amount: "", closeDate: "", accountId: "", stageId: "" });
+  const [detailContacts, setDetailContacts] = useState<{ id: string; firstName: string; lastName: string }[]>([]);
+  const [detailSaving, setDetailSaving] = useState(false);
+  const [detailSaved, setDetailSaved] = useState(false);
 
   const fetchOpportunities = useCallback(async () => {
     try {
@@ -81,14 +84,28 @@ export default function OpportunitiesPage() {
     }
   };
 
-  const fetchContactsList = async () => {
+  const fetchStagesDirect = async () => {
     try {
-      const res = await fetch("/api/contacts");
+      const res = await fetch("/api/opportunities");
+      const all = await res.json();
+      const stageMap = new Map<string, Stage>();
+      all.forEach((o: Opportunity) => { if (!stageMap.has(o.stage.id)) stageMap.set(o.stage.id, o.stage); });
+      setStages(Array.from(stageMap.values()).sort((a, b) => a.order - b.order));
+    } catch (e) {
+      console.error("Failed to fetch stages:", e);
+    }
+  };
+
+  // Fetch contacts for a specific account (auto-synced from Contacts tab)
+  const fetchAccountContacts = async (accountId: string) => {
+    try {
+      const res = await fetch(`/api/contacts?accountId=${accountId}`);
       if (!res.ok) throw new Error("Failed to fetch contacts");
       const data = await res.json();
-      setContactsList(data.map((c: any) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName })));
+      setDetailContacts(data.map((c: any) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName })));
     } catch (e) {
       console.error("Failed to fetch contacts:", e);
+      setDetailContacts([]);
     }
   };
 
@@ -104,21 +121,31 @@ export default function OpportunitiesPage() {
     }
   };
 
-  const openDetail = (o: Opportunity) => {
+  const openDetail = async (o: Opportunity) => {
     setShowDetail(o);
+    setDetailForm({
+      name: o.name,
+      amount: o.amount?.toString() || "",
+      closeDate: o.closeDate ? o.closeDate.slice(0, 10) : "",
+      accountId: o.accountId,
+      stageId: o.stage.id,
+    });
     setNewNote("");
     setNewTask({ content: "", dueDate: "" });
+    setDetailSaved(false);
     fetchActivities("opportunity", o.id);
+    fetchAccountsList();
+    fetchStagesDirect();
+    // Auto-load contacts from this deal's account
+    fetchAccountContacts(o.accountId);
   };
 
   const openCreate = () => {
     setShowForm(true);
     setUseCustomCompany(false);
     setForm({ name: "", amount: "", closeDate: "", accountId: "", stageId: "", customCompany: "", status: "open" });
-    setSelectedContactIds([]);
     fetchAccountsList();
     fetchStagesDirect();
-    fetchContactsList();
   };
 
   const openEdit = (o: Opportunity) => {
@@ -133,23 +160,8 @@ export default function OpportunitiesPage() {
       customCompany: "",
       status: "open",
     });
-    setSelectedContactIds(o.contacts.map((c) => c.id));
     fetchAccountsList();
     fetchStagesDirect();
-    fetchContactsList();
-  };
-
-  const fetchStagesDirect = async () => {
-    try {
-      const res = await fetch("/api/opportunities");
-      const all = await res.json();
-      const stageMap = new Map<string, Stage>();
-      all.forEach((o: Opportunity) => { if (!stageMap.has(o.stage.id)) stageMap.set(o.stage.id, o.stage); });
-      const sorted = Array.from(stageMap.values()).sort((a, b) => a.order - b.order);
-      setStages(sorted);
-    } catch (e) {
-      console.error("Failed to fetch stages:", e);
-    }
   };
 
   const handleCreate = async () => {
@@ -161,9 +173,7 @@ export default function OpportunitiesPage() {
 
     let accountId = form.accountId;
     if (useCustomCompany) {
-      if (!form.customCompany.trim()) {
-        missing.push("Компания");
-      }
+      if (!form.customCompany.trim()) missing.push("Компания");
     } else {
       if (!accountId) missing.push("Компания");
     }
@@ -197,7 +207,6 @@ export default function OpportunitiesPage() {
           closeDate: form.closeDate ? new Date(form.closeDate).toISOString() : null,
           accountId,
           stageId: form.stageId,
-          contactIds: selectedContactIds,
         }),
       });
       if (!res.ok) {
@@ -232,7 +241,6 @@ export default function OpportunitiesPage() {
           closeDate: form.closeDate ? new Date(form.closeDate).toISOString() : null,
           accountId: form.accountId,
           stageId: form.stageId,
-          contactIds: selectedContactIds,
         }),
       });
       if (!res.ok) {
@@ -285,7 +293,11 @@ export default function OpportunitiesPage() {
   const addNote = async () => {
     if (!showDetail || !newNote.trim()) return;
     try {
-      const res = await fetch("/api/activities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "note", content: newNote, entityType: "opportunity", entityId: showDetail.id }) });
+      const res = await fetch("/api/activities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "note", content: newNote, entityType: "opportunity", entityId: showDetail.id }),
+      });
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.error || "Ошибка создания заметки");
@@ -300,7 +312,17 @@ export default function OpportunitiesPage() {
   const addTask = async () => {
     if (!showDetail || !newTask.content.trim()) return;
     try {
-      const res = await fetch("/api/activities", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "task", content: newTask.content, dueDate: newTask.dueDate ? new Date(newTask.dueDate).toISOString() : null, entityType: "opportunity", entityId: showDetail.id }) });
+      const res = await fetch("/api/activities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "task",
+          content: newTask.content,
+          dueDate: newTask.dueDate ? new Date(newTask.dueDate).toISOString() : null,
+          entityType: "opportunity",
+          entityId: showDetail.id,
+        }),
+      });
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.error || "Ошибка создания задачи");
@@ -312,9 +334,27 @@ export default function OpportunitiesPage() {
     }
   };
 
+  const deleteActivity = async (activityId: string) => {
+    if (!showDetail) return;
+    try {
+      const res = await fetch(`/api/activities/${activityId}`, { method: "DELETE" });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка удаления");
+      }
+      fetchActivities("opportunity", showDetail.id);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка удаления активности");
+    }
+  };
+
   const toggleDone = async (a: Activity) => {
     try {
-      const res = await fetch(`/api/activities/${a.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done: !a.done }) });
+      const res = await fetch(`/api/activities/${a.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ done: !a.done }),
+      });
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.error || "Ошибка обновления");
@@ -322,6 +362,97 @@ export default function OpportunitiesPage() {
       if (showDetail) fetchActivities("opportunity", showDetail.id);
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка обновления задачи");
+    }
+  };
+
+  // Save all detail card changes (including new notes and tasks)
+  const saveDetailChanges = async () => {
+    if (!showDetail) return;
+    const missing: string[] = [];
+    if (!detailForm.name.trim()) missing.push("Название");
+    if (!detailForm.accountId) missing.push("Компания");
+    if (!detailForm.stageId) missing.push("Стадия");
+    if (missing.length > 0) {
+      setErrorDialog("Не заполнены обязательные поля: " + missing.join(", "));
+      return;
+    }
+    setDetailSaving(true);
+    try {
+      // Save deal fields
+      const res = await fetch(`/api/opportunities/${showDetail.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: detailForm.name,
+          amount: detailForm.amount ? Number(detailForm.amount) : null,
+          closeDate: detailForm.closeDate ? new Date(detailForm.closeDate).toISOString() : null,
+          accountId: detailForm.accountId,
+          stageId: detailForm.stageId,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Ошибка сохранения");
+      }
+
+      // Save new note if entered
+      if (newNote.trim()) {
+        const noteRes = await fetch("/api/activities", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "note", content: newNote, entityType: "opportunity", entityId: showDetail.id }),
+        });
+        if (!noteRes.ok) {
+          const err = await noteRes.json();
+          throw new Error(err.error || "Ошибка создания заметки");
+        }
+        setNewNote("");
+      }
+
+      // Save new task if entered
+      if (newTask.content.trim()) {
+        const taskRes = await fetch("/api/activities", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "task",
+            content: newTask.content,
+            dueDate: newTask.dueDate ? new Date(newTask.dueDate).toISOString() : null,
+            entityType: "opportunity",
+            entityId: showDetail.id,
+          }),
+        });
+        if (!taskRes.ok) {
+          const err = await taskRes.json();
+          throw new Error(err.error || "Ошибка создания задачи");
+        }
+        setNewTask({ content: "", dueDate: "" });
+      }
+
+      // Refresh the detail with fresh data
+      const freshRes = await fetch(`/api/opportunities/${showDetail.id}`);
+      if (freshRes.ok) {
+        const freshData = await freshRes.json();
+        setShowDetail(freshData);
+        setDetailForm({
+          name: freshData.name,
+          amount: freshData.amount?.toString() || "",
+          closeDate: freshData.closeDate ? freshData.closeDate.slice(0, 10) : "",
+          accountId: freshData.accountId,
+          stageId: freshData.stage?.id || detailForm.stageId,
+        });
+        // Re-fetch contacts for the (possibly changed) account
+        fetchAccountContacts(freshData.accountId);
+      }
+      // Refresh activities list
+      fetchActivities("opportunity", showDetail.id);
+      fetchOpportunities();
+      setDetailSaved(true);
+      setTimeout(() => setDetailSaved(false), 2000);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Ошибка сохранения изменений");
+    } finally {
+      setDetailSaving(false);
     }
   };
 
@@ -431,6 +562,7 @@ export default function OpportunitiesPage() {
         </tbody>
       </table>
 
+      {/* Create / Edit modal */}
       {(showForm || editingOpp) && (
         <div className="modal-overlay" onClick={() => { setShowForm(false); setEditingOpp(null); }}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -454,21 +586,12 @@ export default function OpportunitiesPage() {
                 <label>Компания *</label>
                 {!editingOpp && (
                   <label style={{ fontSize: 12, fontWeight: 400, marginBottom: 4, display: "block" }}>
-                    <input
-                      type="checkbox"
-                      checked={useCustomCompany}
-                      onChange={(e) => setUseCustomCompany(e.target.checked)}
-                      style={{ width: "auto", marginRight: 4 }}
-                    />
+                    <input type="checkbox" checked={useCustomCompany} onChange={(e) => setUseCustomCompany(e.target.checked)} style={{ width: "auto", marginRight: 4 }} />
                     Новая компания
                   </label>
                 )}
                 {useCustomCompany ? (
-                  <input
-                    value={form.customCompany}
-                    onChange={(e) => setForm({ ...form, customCompany: e.target.value })}
-                    placeholder="Название новой компании..."
-                  />
+                  <input value={form.customCompany} onChange={(e) => setForm({ ...form, customCompany: e.target.value })} placeholder="Название новой компании..." />
                 ) : (
                   <select value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })}>
                     <option value="">Выберите...</option>
@@ -484,29 +607,6 @@ export default function OpportunitiesPage() {
                 </select>
               </div>
             </div>
-            <div className="form-group">
-              <label>Контакты</label>
-              <div style={{ maxHeight: 150, overflowY: "auto", border: "1px solid #ddd", borderRadius: 4, padding: 8 }}>
-                {contactsList.length === 0 && <span style={{ color: "#999", fontSize: 13 }}>Нет контактов</span>}
-                {contactsList.map((c) => (
-                  <label key={c.id} style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4, fontSize: 13, cursor: "pointer" }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedContactIds.includes(c.id)}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedContactIds([...selectedContactIds, c.id]);
-                        } else {
-                          setSelectedContactIds(selectedContactIds.filter((id) => id !== c.id));
-                        }
-                      }}
-                      style={{ width: "auto" }}
-                    />
-                    {c.firstName} {c.lastName}
-                  </label>
-                ))}
-              </div>
-            </div>
             <div className="form-actions">
               <button className="btn btn-primary" onClick={editingOpp ? handleUpdate : handleCreate}>
                 {editingOpp ? "Сохранить" : "Создать"}
@@ -517,19 +617,72 @@ export default function OpportunitiesPage() {
         </div>
       )}
 
+      {/* Detail card — editable with Save button */}
       {showDetail && (
         <div className="modal-overlay" onClick={() => setShowDetail(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 700 }}>
-            <h2>{showDetail.name}</h2>
-            <div className="detail-grid">
-              <div className="detail-item"><label>Компания</label><span>{showDetail.account.name}</span></div>
-              <div className="detail-item"><label>Сумма</label><span>{formatMoney(showDetail.amount)}</span></div>
-              <div className="detail-item"><label>Статус</label><span className={`badge badge-${showDetail.stage.name}`}>{["closed_won", "closed_lost"].includes(showDetail.stage.name) ? (showDetail.stage.name === "closed_won" ? "Закрыта (Победа)" : "Закрыта (Проигрыш)") : "Открыта"}</span></div>
-              <div className="detail-item"><label>Стадия</label><span className={`badge badge-${showDetail.stage.name}`}>{showDetail.stage.name}</span></div>
-              <div className="detail-item"><label>Закрытие</label><span>{showDetail.closeDate ? new Date(showDetail.closeDate).toLocaleDateString("ru-RU") : "—"}</span></div>
-              <div className="detail-item"><label>Контакты</label><span>{showDetail.contacts.length > 0 ? showDetail.contacts.map((c) => `${c.firstName} ${c.lastName}`).join(", ") : "—"}</span></div>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 700, maxHeight: "90vh", overflowY: "auto" }}>
+            <h2 style={{ marginBottom: 16 }}>Карточка сделки</h2>
+
+            {/* Editable fields */}
+            <div className="form-group">
+              <label>Название *</label>
+              <input value={detailForm.name} onChange={(e) => setDetailForm({ ...detailForm, name: e.target.value })} />
             </div>
 
+            <div className="form-row">
+              <div className="form-group">
+                <label>Сумма</label>
+                <input type="number" value={detailForm.amount} onChange={(e) => setDetailForm({ ...detailForm, amount: e.target.value })} />
+              </div>
+              <div className="form-group">
+                <label>Дата закрытия</label>
+                <input type="date" value={detailForm.closeDate} onChange={(e) => setDetailForm({ ...detailForm, closeDate: e.target.value })} />
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="form-group">
+                <label>Компания *</label>
+                <select
+                  value={detailForm.accountId}
+                  onChange={(e) => {
+                    const newAccountId = e.target.value;
+                    setDetailForm({ ...detailForm, accountId: newAccountId });
+                    // Auto-load contacts for the selected account
+                    if (newAccountId) fetchAccountContacts(newAccountId);
+                    else setDetailContacts([]);
+                  }}
+                >
+                  <option value="">Выберите...</option>
+                  {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+              </div>
+              <div className="form-group">
+                <label>Стадия *</label>
+                <select value={detailForm.stageId} onChange={(e) => setDetailForm({ ...detailForm, stageId: e.target.value })}>
+                  <option value="">Выберите...</option>
+                  {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              </div>
+            </div>
+
+            {/* Contacts — auto-displayed from Contacts tab (read-only) */}
+            <div className="form-group">
+              <label>Контакты</label>
+              <div style={{ border: "1px solid #ddd", borderRadius: 4, padding: 12, background: "#fafafa" }}>
+                {detailContacts.length === 0 ? (
+                  <span style={{ color: "#999", fontSize: 13 }}>Нет контактов для данной компании</span>
+                ) : (
+                  detailContacts.map((c) => (
+                    <div key={c.id} style={{ fontSize: 14, padding: "4px 0", borderBottom: "1px solid #eee" }}>
+                      {c.firstName} {c.lastName}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Quick stage change buttons */}
             {!["closed_won", "closed_lost"].includes(showDetail.stage.name) && (
               <div className="quick-actions">
                 {prevStage(showDetail.stage.name) && (
@@ -548,25 +701,57 @@ export default function OpportunitiesPage() {
               </div>
             )}
 
+            {/* Activities section */}
             <h3 style={{ marginTop: 24, marginBottom: 12 }}>Активности</h3>
             <div style={{ marginBottom: 12 }}>
-              <div className="form-group"><label>Добавить заметку</label><div style={{ display: "flex", gap: 8 }}><input value={newNote} onChange={(e) => setNewNote(e.target.value)} placeholder="Текст..." /><button className="btn btn-primary btn-sm" onClick={addNote}>+</button></div></div>
-              <div className="form-group"><label>Добавить задачу</label><div style={{ display: "flex", gap: 8 }}><input value={newTask.content} onChange={(e) => setNewTask({ ...newTask, content: e.target.value })} placeholder="Описание..." /><input type="date" value={newTask.dueDate} onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })} /><button className="btn btn-primary btn-sm" onClick={addTask}>+</button></div></div>
+              <div className="form-group">
+                <label>Добавить заметку</label>
+                <input value={newNote} onChange={(e) => setNewNote(e.target.value)} placeholder="Текст заметки..." />
+              </div>
+              <div className="form-group">
+                <label>Добавить задачу</label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input value={newTask.content} onChange={(e) => setNewTask({ ...newTask, content: e.target.value })} placeholder="Описание задачи..." style={{ flex: 2 }} />
+                  <input type="date" value={newTask.dueDate} onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })} style={{ flex: 1 }} />
+                </div>
+              </div>
             </div>
             {activities.map((a) => (
-              <div key={a.id} className={`activity-item ${a.type === "task" && !a.done && a.dueDate && new Date(a.dueDate) < new Date() ? "task-overdue" : ""}`}>
-                <div className="activity-type">{a.type === "note" ? "Заметка" : "Задача"}</div>
-                <div className="activity-content">{a.content}</div>
-                <div className="activity-meta">
-                  {a.dueDate && `Срок: ${new Date(a.dueDate).toLocaleDateString("ru-RU")} | `}
-                  {a.type === "task" && (
-                    <span style={{ cursor: "pointer" }} onClick={() => toggleDone(a)}>
-                      {a.done ? "✓ Выполнено" : "○ В работе"}
-                    </span>
-                  )}
+              <div key={a.id} className={`activity-item ${a.type === "task" && !a.done && a.dueDate && new Date(a.dueDate) < new Date() ? "task-overdue" : ""}`} style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                <button
+                  className="btn btn-danger btn-sm"
+                  style={{ flexShrink: 0, padding: "2px 8px", fontSize: 14, lineHeight: "20px" }}
+                  onClick={() => deleteActivity(a.id)}
+                  title="Удалить активность"
+                >
+                  −
+                </button>
+                <div style={{ flex: 1 }}>
+                  <div className="activity-type">{a.type === "note" ? "Заметка" : "Задача"}</div>
+                  <div className="activity-content">{a.content}</div>
+                  <div className="activity-meta">
+                    {a.dueDate && `Срок: ${new Date(a.dueDate).toLocaleDateString("ru-RU")} | `}
+                    {a.type === "task" && (
+                      <span style={{ cursor: "pointer" }} onClick={() => toggleDone(a)}>
+                        {a.done ? "✓ Выполнено" : "○ В работе"}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}
+
+            {/* Save all changes button */}
+            <div style={{ marginTop: 24, paddingTop: 16, borderTop: "1px solid #eee" }}>
+              <button
+                className="btn btn-primary"
+                style={{ width: "100%", padding: "12px 0", fontSize: 15 }}
+                onClick={saveDetailChanges}
+                disabled={detailSaving}
+              >
+                {detailSaving ? "Сохранение..." : detailSaved ? "✓ Изменения сохранены" : "Сохранить изменения"}
+              </button>
+            </div>
           </div>
         </div>
       )}
