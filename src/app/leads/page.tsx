@@ -44,6 +44,12 @@ export default function LeadsPage() {
   const [convertForm, setConvertForm] = useState({
     createOpportunity: false, opportunityName: "", opportunityAmount: "",
   });
+  const [converting, setConverting] = useState(false);
+  const [convertResult, setConvertResult] = useState<{
+    account: { id: string; name: string };
+    contact: { id: string; firstName: string; lastName: string };
+    opportunity: { id: string; name: string } | null;
+  } | null>(null);
   const [editDetail, setEditDetail] = useState({
     firstName: "", lastName: "", companyName: "", email: "", phone: "", budget: "", status: "",
   });
@@ -139,6 +145,7 @@ export default function LeadsPage() {
 
   const handleConvert = async () => {
     if (!showConvert) return;
+    setConverting(true);
     try {
       const res = await fetch(`/api/leads/${showConvert.id}/convert`, {
         method: "POST",
@@ -153,11 +160,18 @@ export default function LeadsPage() {
         const err = await res.json();
         throw new Error(err.error || "Ошибка конвертации");
       }
-      setShowConvert(null);
-      setConvertForm({ createOpportunity: false, opportunityName: "", opportunityAmount: "" });
+      const data = await res.json();
+      // Show success result
+      setConvertResult({
+        account: data.account,
+        contact: data.contact,
+        opportunity: data.opportunity,
+      });
       fetchLeads();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка конвертации лида");
+    } finally {
+      setConverting(false);
     }
   };
 
@@ -443,47 +457,86 @@ export default function LeadsPage() {
       )}
 
       {showConvert && (
-        <div className="modal-overlay" onClick={() => setShowConvert(null)}>
+        <div className="modal-overlay" onClick={converting ? undefined : () => { setShowConvert(null); setConvertResult(null); }}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h2>Конвертировать лид: {showConvert.name}</h2>
-            <p style={{ marginBottom: 16, fontSize: 14, color: "#666" }}>
-              Будет создана компания "{showConvert.companyName || showConvert.name}" и контактное лицо.
-            </p>
-            <div className="form-group">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={convertForm.createOpportunity}
-                  onChange={(e) => setConvertForm({ ...convertForm, createOpportunity: e.target.checked })}
-                />{" "}
-                Создать сделку
-              </label>
-            </div>
-            {convertForm.createOpportunity && (
+            {convertResult ? (
               <>
-                <div className="form-group">
-                  <label>Название сделки</label>
-                  <input
-                    value={convertForm.opportunityName}
-                    onChange={(e) => setConvertForm({ ...convertForm, opportunityName: e.target.value })}
-                    placeholder={`Сделка по лиду: ${showConvert.name}`}
-                  />
+                <h2 style={{ color: "#2e7d32" }}>✓ Лид сконвертирован</h2>
+                <div style={{ marginTop: 16, padding: 16, borderRadius: 8, background: "#e8f5e9", border: "1px solid #a5d6a7" }}>
+                  <p style={{ margin: "0 0 8px" }}>
+                    <strong>Компания:</strong> {convertResult.account.name}
+                  </p>
+                  <p style={{ margin: "0 0 8px" }}>
+                    <strong>Контакт:</strong> {convertResult.contact.firstName} {convertResult.contact.lastName}
+                  </p>
+                  {convertResult.opportunity && (
+                    <p style={{ margin: 0 }}>
+                      <strong>Сделка:</strong> {convertResult.opportunity.name}
+                    </p>
+                  )}
+                  {!convertResult.opportunity && (
+                    <p style={{ margin: 0, color: "#888", fontStyle: "italic" }}>
+                      Сделка не создавалась
+                    </p>
+                  )}
                 </div>
+                <div className="form-actions" style={{ marginTop: 16 }}>
+                  <button className="btn btn-primary" onClick={() => { setShowConvert(null); setConvertResult(null); }}>
+                    Закрыть
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2>Конвертировать лид: {showConvert.name}</h2>
+                <p style={{ marginBottom: 16, fontSize: 14, color: "#666" }}>
+                  Будет создана компания "{showConvert.companyName || showConvert.name}" и контактное лицо.
+                </p>
                 <div className="form-group">
-                  <label>Сумма</label>
-                  <input
-                    type="number"
-                    value={convertForm.opportunityAmount}
-                    onChange={(e) => setConvertForm({ ...convertForm, opportunityAmount: e.target.value })}
-                    placeholder={showConvert.budget?.toString() || ""}
-                  />
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={convertForm.createOpportunity}
+                      onChange={(e) => setConvertForm({ ...convertForm, createOpportunity: e.target.checked })}
+                      disabled={converting}
+                      style={{ width: "auto", margin: 0 }}
+                    />
+                    Создать сделку
+                  </label>
+                </div>
+                {convertForm.createOpportunity && (
+                  <>
+                    <div className="form-group">
+                      <label>Название сделки</label>
+                      <input
+                        value={convertForm.opportunityName}
+                        onChange={(e) => setConvertForm({ ...convertForm, opportunityName: e.target.value })}
+                        placeholder={`Сделка по лиду: ${showConvert.name}`}
+                        disabled={converting}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label>Сумма</label>
+                      <input
+                        type="number"
+                        value={convertForm.opportunityAmount}
+                        onChange={(e) => setConvertForm({ ...convertForm, opportunityAmount: e.target.value })}
+                        placeholder={showConvert.budget?.toString() || ""}
+                        disabled={converting}
+                      />
+                    </div>
+                  </>
+                )}
+                <div className="form-actions">
+                  <button className="btn btn-success" onClick={handleConvert} disabled={converting}>
+                    {converting ? "Конвертация..." : "Конвертировать"}
+                  </button>
+                  <button className="btn btn-secondary" onClick={() => setShowConvert(null)} disabled={converting}>
+                    Отмена
+                  </button>
                 </div>
               </>
             )}
-            <div className="form-actions">
-              <button className="btn btn-success" onClick={handleConvert}>Конвертировать</button>
-              <button className="btn btn-secondary" onClick={() => setShowConvert(null)}>Отмена</button>
-            </div>
           </div>
         </div>
       )}

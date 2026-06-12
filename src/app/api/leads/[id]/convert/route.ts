@@ -15,19 +15,35 @@ export async function POST(
     const { createOpportunity, opportunityName, opportunityAmount } = parsed;
 
     const lead = await prisma.lead.findUnique({ where: { id } });
-    if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+    if (!lead) return NextResponse.json({ error: "Лид не найден" }, { status: 404 });
 
+    // Prevent double conversion
     if (lead.status === LeadStatus.converted) {
-      return NextResponse.json({ error: "Лид уже сконвертирован" }, { status: 400 });
+      return NextResponse.json({ error: "Лид уже сконвертирован. Повторная конвертация невозможна." }, { status: 400 });
+    }
+
+    // Block disqualified leads
+    if (lead.status === LeadStatus.disqualified) {
+      return NextResponse.json({ error: "Дисквалифицированный лид нельзя конвертировать." }, { status: 400 });
+    }
+
+    // Validate required data for conversion
+    const companyName = (lead.companyName || lead.name || "").trim();
+    if (!companyName) {
+      return NextResponse.json({ error: "У лида отсутствует название компании. Укажите название компании или название лида." }, { status: 400 });
     }
 
     // Check if a company with this name already exists
-    const companyName = lead.companyName || lead.name;
     const existingAccount = await prisma.account.findFirst({
       where: { name: { equals: companyName, mode: "insensitive" } },
     });
     if (existingAccount) {
       return NextResponse.json({ error: `Компания «${companyName}» уже существует. Конвертация невозможна.` }, { status: 400 });
+    }
+
+    // Validate opportunity name when creating opportunity
+    if (createOpportunity && opportunityName !== undefined && !opportunityName.trim()) {
+      return NextResponse.json({ error: "Название сделки не может быть пустым." }, { status: 400 });
     }
 
     const result = await prisma.$transaction(async (tx) => {
@@ -38,10 +54,13 @@ export async function POST(
         },
       });
 
+      const contactFirstName = (lead.firstName || lead.name || "").trim();
+      const contactLastName = (lead.lastName || "").trim();
+
       const contact = await tx.contact.create({
         data: {
-          firstName: lead.firstName || "",
-          lastName: lead.lastName || "",
+          firstName: contactFirstName,
+          lastName: contactLastName,
           email: lead.email,
           phone: lead.phone,
           accountId: account.id,
@@ -57,10 +76,13 @@ export async function POST(
         if (prospectingStage) {
           opportunity = await tx.opportunity.create({
             data: {
-              name: opportunityName || `Сделка по лиду: ${lead.name}`,
+              name: (opportunityName && opportunityName.trim()) || `Сделка по лиду: ${lead.name}`,
               amount: opportunityAmount || lead.budget || 0,
               accountId: account.id,
               stageId: prospectingStage.id,
+              contacts: {
+                connect: { id: contact.id },
+              },
             },
           });
         }
@@ -86,6 +108,6 @@ export async function POST(
       return NextResponse.json({ error: e.errors.map((err) => err.message).join(", ") }, { status: 400 });
     }
     console.error("POST /api/leads/[id]/convert error:", e);
-    return NextResponse.json({ error: "Failed to convert lead" }, { status: 500 });
+    return NextResponse.json({ error: "Ошибка при конвертации лида" }, { status: 500 });
   }
 }
