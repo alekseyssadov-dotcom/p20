@@ -64,7 +64,7 @@ CRM-lite собирается для агентства выставочных �
 - [ ] Воронка сделок с переходами по стадиям
 - [ ] Activity: note и task с привязкой к сущностям
 - [ ] Быстрые действия: создать сделку, сменить стадию, добавить note/task, convert lead
-- [ ] Dashboard с KPI-карточками и диаграммами
+- [x] Dashboard с KPI-карточками и диаграммами
 
 ### Фаза 5. Связать сущности, поиск и фильтры
 
@@ -109,6 +109,46 @@ CRM-lite собирается для агентства выставочных �
 - **Связь Contact → Opportunity**: при создании сделки используется `contacts: { connect: { id: contact.id } }` для M2M-связи.
 - **Отсутствие companyName**: если у лида нет `companyName`, используется `lead.name` для названия компании. Если оба пустые — конвертация отклоняется.
 - **VS Code TS Error (ложная)**: VS Code показывал ошибки `Property 'firstName' does not exist` для Lead, хотя `tsc --noEmit` и `npm run build` проходили успешно. Причина: устаревший кэш VS Code. Решение: `npx prisma generate` для обновления типов.
+
+### Фаза 8. Собрать отдельный Dashboard
+
+- [x] Dashboard — отдельный экран, а не часть карточки или flowchart
+- [x] KPI cards: количество лидов, количество открытых сделок, сумма открытых сделок, количество просроченных задач
+- [x] Дополнительные KPI: Pipeline Value, Won/Lost Ratio, Conversion Rate
+- [x] Диаграмма Chart.js по сделкам в стадиях воронки (горизонтальная столбчатая)
+- [x] Диаграмма Chart.js по статусам лидов (столбчатая)
+- [x] Круговая диаграмма Chart.js по источникам лидов
+- [x] Summary по статусам лидов (таблица с количеством и долей)
+- [x] Summary по источникам лидов (site, email, phone, referral, manual) с таблицей и круговой диаграммой
+- [x] Рабочие списки: Recent Leads (последние 10), Overdue Tasks
+- [x] Stuck Deals опционально (сделки без активности >14 дней)
+- [x] Диаграммы построены через chart.js@4.5.1 и react-chartjs-2@5.3.1
+- [x] Данные Dashboard считаются в серверном слое через Prisma groupBy и aggregate
+- [x] Клиентский компонент диаграмм получает готовые числа через props
+- [x] Dashboard обновляется через повторный запрос (кнопка «Обновить» + переключение экранов)
+- [x] Не используются realtime, websocket, live subscriptions и push-механики
+- [x] TypeScript-контракты (интерфейсы) для данных API Dashboard
+
+**Реализация:**
+- **API endpoint** `GET /api/dashboard` — один запрос, возвращает все данные через `Promise.all`:
+  - `prisma.lead.count()` — общее количество лидов
+  - `prisma.lead.groupBy({ by: ["source"] })` — лиды по источникам
+  - `prisma.lead.groupBy({ by: ["status"] })` — лиды по статусам
+  - `prisma.opportunity.aggregate()` — количество и сумма открытых сделок
+  - `prisma.activity.count()` — просроченные задачи
+  - `prisma.lead.findMany()` — последние 10 лидов
+  - `prisma.activity.findMany()` — список просроченных задач
+  - `prisma.opportunity.findMany()` — все сделки для группировки по стадиям
+  - `prisma.$queryRaw` — stuck deals (без активности >14 дней)
+- **Dashboard page** — клиентский компонент `"use client"`, получает данные через `fetch("/api/dashboard")` в `useEffect`
+- **Chart-компоненты** — `LeadsByStatusChart`, `DealsByStageChart`, `LeadsBySourceChart` получают данные через props
+- **Навигация** — плавающая кнопка переключает между MainScreen и Dashboard
+- **Обновление** — кнопка «↻ Обновить» вызывает `fetchData()` повторно; при переключении экранов данные запрашиваются заново через `useEffect`
+
+**Проблемы и решения:**
+- **JSX escape**: символ `>` в тексте заголовка «без активности >14 дней» вызывал TS-ошибку. Решение: заменено на `{'>'}14 дней`.
+- **Raw SQL для stuck deals**: Prisma ORM не поддерживает сложные агрегации с HAVING через стандартные методы. Решение: использован `prisma.$queryRaw` с PostgreSQL-совместимым SQL. BigInt из результата преобразован в Number для совместимости с JSON.
+- **Пустые группы в groupBy**: `prisma.groupBy` не возвращает группы с count=0. Решение: формирование полного списка источников/статусов на клиенте с подстановкой 0 для отсутствующих групп.
 
 ## Граница MVP
 

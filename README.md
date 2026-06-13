@@ -54,16 +54,34 @@
 - **Add Note** — добавить заметку к любой сущности
 - **Add Task** — добавить задачу с dueDate
 
-## Метрики Dashboard
+## Dashboard
 
-- Total Leads (KPI)
-- Leads by Source (круговая диаграмма)
-- Leads by Status (столбчатая диаграмма)
-- Pipeline Value — сумма активных сделок (KPI)
-- Opportunities by Stage — воронка (горизонтальная столбчатая)
-- Won/Lost Ratio (KPI)
-- Conversion Rate (KPI)
-- Overdue Tasks (KPI)
+Отдельный экран с операционным состоянием CRM. Навигация — плавающая кнопка «к Dashboard» / «На главный экран».
+
+### KPI-карточки
+- Total Leads — общее количество лидов
+- Open Deals — количество открытых сделок
+- Open Deals Sum — сумма открытых сделок (₽)
+- Overdue Tasks — просроченные задачи (красный при наличии)
+- Conversion Rate — процент сконвертированных лидов
+- Win Rate — процент выигранных сделок
+
+### Диаграммы (chart.js@4.5.1 + react-chartjs-2@5.3.1)
+- Leads by Source — круговая диаграмма по источникам (site, email, phone, referral, manual)
+- Leads by Status — столбчатая диаграмма по статусам (new, contacted, qualified, disqualified, converted)
+- Opportunities by Stage — горизонтальная столбчатая по стадиям воронки
+
+### Summary-таблицы
+- Статусы лидов: статус, количество, доля (%)
+- Источники лидов: источник, количество, доля (%) + круговая диаграмма
+
+### Рабочие списки
+- Recent Leads — последние 10 лидов
+- Overdue Tasks — просроченные задачи с описанием и сроком
+- Stuck Deals — сделки без активности >14 дней (опционально)
+
+### Обновление данных
+Данные запрашиваются с сервера при открытии Dashboard и по кнопке «↻ Обновить». Realtime/websocket не используется.
 
 ## Воспроизводимый локальный запуск
 

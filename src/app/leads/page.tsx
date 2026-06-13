@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useRefresh } from "../../components/RefreshContext";
 
 interface Lead {
   id: string;
@@ -29,6 +30,7 @@ const statusLabels: Record<string, string> = {
 };
 
 export default function LeadsPage() {
+  const { triggerRefresh } = useRefresh();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
@@ -101,6 +103,7 @@ export default function LeadsPage() {
       setShowForm(false);
       setForm({ name: "", firstName: "", lastName: "", email: "", phone: "", companyName: "", source: "site", notes: "", budget: "" });
       fetchLeads();
+      triggerRefresh();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка создания лида");
     }
@@ -124,6 +127,7 @@ export default function LeadsPage() {
       }
       setEditingLead(null);
       fetchLeads();
+      triggerRefresh();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка обновления лида");
     }
@@ -138,6 +142,7 @@ export default function LeadsPage() {
         throw new Error(err.error || "Ошибка удаления");
       }
       fetchLeads();
+      triggerRefresh();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка удаления лида");
     }
@@ -168,6 +173,7 @@ export default function LeadsPage() {
         opportunity: data.opportunity,
       });
       fetchLeads();
+      triggerRefresh();
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка конвертации лида");
     } finally {
@@ -206,6 +212,7 @@ export default function LeadsPage() {
         status: editDetail.status,
       });
       fetchLeads();
+      triggerRefresh();
       alert("Изменения сохранены");
     } catch (e) {
       alert(e instanceof Error ? e.message : "Ошибка сохранения");
