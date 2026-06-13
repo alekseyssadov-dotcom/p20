@@ -51,14 +51,6 @@ interface OverdueTask {
   entityId: string;
 }
 
-interface StuckDeal {
-  id: string;
-  name: string;
-  stageName: string;
-  accountName: string;
-  daysSinceActivity: number;
-}
-
 interface DashboardData {
   totalLeads: number;
   openDealsCount: number;
@@ -72,7 +64,6 @@ interface DashboardData {
   opportunitiesByStage: StageByGroup[];
   recentLeads: RecentLead[];
   overdueTasksList: OverdueTask[];
-  stuckDeals: StuckDeal[];
 }
 
 /* ── Labels & Colors ── */
@@ -364,32 +355,6 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* ── Stuck Deals (optional) ── */}
-      {data.stuckDeals.length > 0 && (
-        <div className="chart-container" style={{ marginBottom: 24 }}>
-          <h3 style={{ color: "#e65100" }}>⚠ Stuck Deals (без активности {'>'}14 дней)</h3>
-          <table style={{ marginBottom: 0 }}>
-            <thead>
-              <tr>
-                <th>Сделка</th>
-                <th>Компания</th>
-                <th>Стадия</th>
-                <th>Дней без активности</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.stuckDeals.map((deal) => (
-                <tr key={deal.id}>
-                  <td>{deal.name}</td>
-                  <td>{deal.accountName}</td>
-                  <td><span className={`badge badge-${deal.stageName}`}>{stageLabels[deal.stageName] || deal.stageName}</span></td>
-                  <td style={{ color: "#e65100", fontWeight: 600 }}>{deal.daysSinceActivity} дн.</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
     </div>
   );
 }
