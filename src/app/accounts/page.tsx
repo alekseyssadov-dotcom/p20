@@ -142,19 +142,6 @@ export default function AccountsPage() {
   const handleSaveDetail = async () => {
     if (!showDetail) return;
     try {
-      await fetch("/api/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          entityType: "account",
-          entityId: showDetail.id,
-          fields: {
-            name: editDetail.name,
-            website: editDetail.website || null,
-            phone: editDetail.phone || null,
-          },
-        }),
-      });
       const res = await fetch(`/api/accounts/${showDetail.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -199,10 +186,10 @@ export default function AccountsPage() {
     if (!showDetail) return;
     if (!oppForm.name.trim()) { alert("Название сделки обязательно"); return; }
     try {
-      const stagesRes = await fetch("/api/opportunities");
-      const allOpps = await stagesRes.json();
-      const prospectingStage = allOpps.find((o: { stage: { name: string } }) => o.stage.name === "prospecting")?.stage;
-      if (!prospectingStage) { alert("Stage 'prospecting' not found"); return; }
+      const stagesRes = await fetch("/api/stages");
+      const allStages = await stagesRes.json();
+      const prospectingStage = allStages.find((s: { name: string }) => s.name === "prospecting");
+      if (!prospectingStage) { alert("Стадия 'Поиск' не найдена"); return; }
       const res = await fetch("/api/opportunities", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

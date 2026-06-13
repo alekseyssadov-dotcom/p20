@@ -121,7 +121,6 @@ CRM-lite собирается для агентства выставочных �
 - [x] Summary по статусам лидов (таблица с количеством и долей)
 - [x] Summary по источникам лидов (site, email, phone, referral, manual) с таблицей и круговой диаграммой
 - [x] Рабочие списки: Recent Leads (последние 10), Overdue Tasks
-- [x] Stuck Deals опционально (сделки без активности >14 дней)
 - [x] Диаграммы построены через chart.js@4.5.1 и react-chartjs-2@5.3.1
 - [x] Данные Dashboard считаются в серверном слое через Prisma groupBy и aggregate
 - [x] Клиентский компонент диаграмм получает готовые числа через props
@@ -139,15 +138,12 @@ CRM-lite собирается для агентства выставочных �
   - `prisma.lead.findMany()` — последние 10 лидов
   - `prisma.activity.findMany()` — список просроченных задач
   - `prisma.opportunity.findMany()` — все сделки для группировки по стадиям
-  - `prisma.$queryRaw` — stuck deals (без активности >14 дней)
-- **Dashboard page** — клиентский компонент `"use client"`, получает данные через `fetch("/api/dashboard")` в `useEffect`
+ - **Dashboard page** — клиентский компонент `"use client"`, получает данные через `fetch("/api/dashboard")` в `useEffect`
 - **Chart-компоненты** — `LeadsByStatusChart`, `DealsByStageChart`, `LeadsBySourceChart` получают данные через props
 - **Навигация** — плавающая кнопка переключает между MainScreen и Dashboard
 - **Обновление** — кнопка «↻ Обновить» вызывает `fetchData()` повторно; при переключении экранов данные запрашиваются заново через `useEffect`
 
 **Проблемы и решения:**
-- **JSX escape**: символ `>` в тексте заголовка «без активности >14 дней» вызывал TS-ошибку. Решение: заменено на `{'>'}14 дней`.
-- **Raw SQL для stuck deals**: Prisma ORM не поддерживает сложные агрегации с HAVING через стандартные методы. Решение: использован `prisma.$queryRaw` с PostgreSQL-совместимым SQL. BigInt из результата преобразован в Number для совместимости с JSON.
 - **Пустые группы в groupBy**: `prisma.groupBy` не возвращает группы с count=0. Решение: формирование полного списка источников/статусов на клиенте с подстановкой 0 для отсутствующих групп.
 
 ## Граница MVP
